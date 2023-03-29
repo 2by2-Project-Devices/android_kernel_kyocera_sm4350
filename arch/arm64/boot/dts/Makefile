@@ -2,7 +2,9 @@
 dtstree	:= $(srctree)/$(src)
 vendor  := $(dtstree)/vendor
 ifneq "$(wildcard $(vendor)/Makefile)" ""
+ifneq ($(CONFIG_OF_IGNORE_QCOM_VENDOR_DTS),y)
     subdir-y += vendor
+endif
 else
 subdir-y += actions
 subdir-y += al
