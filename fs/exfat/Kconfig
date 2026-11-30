@@ -12,6 +12,17 @@ config EXFAT_FS
 	  To compile this as a module, choose M here: the module will be called
 	  exfat.
 
+config EXFAT_TEXFAT_ALIAS
+	bool "Also register exFAT as \"texfat\""
+	depends on EXFAT_FS
+	help
+	  Some vendor userspace (e.g. Kyocera's vold) only mounts exFAT
+	  volumes using the "texfat" filesystem type provided by the
+	  proprietary Tuxera driver. Say Y here to register this driver
+	  under that name as well, so such volumes can still be mounted.
+
+	  If unsure, say N.
+
 config EXFAT_DEFAULT_IOCHARSET
 	string "Default iocharset for exFAT"
 	default "utf8"
