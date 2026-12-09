@@ -17,4 +17,15 @@ config QCA_CLD_WLAN_PROFILE
 
 	  Profiles are located at drivers/staging/qcacld-3.0/configs.
 
+config WLAN_BUILTIN_STATE_CTRL
+	bool "Create the WLAN state control node when built in"
+	depends on QCA_CLD_WLAN=y
+	help
+	  When built as a module, the driver creates the state control node
+	  (/dev/wlan) on load and starts once userspace writes "ON" to it.
+	  When built in, it only creates /sys/kernel/boot_wlan/boot_wlan.
+
+	  Say Y here to also create the state control node when built in,
+	  for userspace that was written for the module build.
+
 endif # QCA_CLD_WLAN

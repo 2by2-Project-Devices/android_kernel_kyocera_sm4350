@@ -18103,6 +18103,16 @@ static int __init hdd_module_init(void)
 	if (ret)
 		hdd_err("Failed to create sysfs entry");
 
+#ifdef CONFIG_WLAN_BUILTIN_STATE_CTRL
+	/*
+	 * Also create the state control node used by the module build, so
+	 * that userspace written for the module (e.g. the Wi-Fi HAL writing
+	 * "ON" to /dev/wlan) can still start the driver.
+	 */
+	if (wlan_hdd_state_ctrl_param_create())
+		hdd_err("Failed to create state control node");
+#endif
+
 	return ret;
 }
 #endif
