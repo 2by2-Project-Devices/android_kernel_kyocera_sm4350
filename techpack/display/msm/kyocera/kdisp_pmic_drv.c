@@ -767,7 +767,7 @@ int kdisp_pmic_get_seq_dt(struct device_node *dev_node, struct kdisp_pmic_cmds *
 	pr_notice("[KCDISP] %s: cmd_key[%s]\n", __func__, cmd_key);
 
 	dt_data_p = of_get_property(dev_node, cmd_key, &dt_data_len);
-	pr_notice("[KCDISP] %s: dt_data_p[%x] dt_data_len[%d]\n", __func__, (int)dt_data_p, (int)dt_data_len);
+	pr_notice("[KCDISP] %s: dt_data_p[%pK] dt_data_len[%d]\n", __func__, dt_data_p, (int)dt_data_len);
 	if (!dt_data_p) {
 		pr_err("[KCDISP] %s: end - fail key=%s\n", __func__, cmd_key);
 		return -ENOMEM;
