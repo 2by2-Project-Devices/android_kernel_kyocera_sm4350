@@ -13,3 +13,8 @@ rmnet_shs-y :=  rmnet_shs_config.o \
 		rmnet_shs_wq_mem.o \
 		rmnet_shs_wq_genl.o \
 		rmnet_shs_modules.o
+
+# Build in when the kernel has no loadable module support
+ifneq ($(CONFIG_MODULES),y)
+obj-y += $(obj-m)
+endif

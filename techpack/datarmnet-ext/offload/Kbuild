@@ -9,3 +9,8 @@ rmnet_offload-y := rmnet_offload_state.o rmnet_offload_main.o \
 		   rmnet_offload_engine.o rmnet_offload_tcp.o \
 		   rmnet_offload_udp.o rmnet_offload_stats.o \
 		   rmnet_offload_knob.o
+
+# Build in when the kernel has no loadable module support
+ifneq ($(CONFIG_MODULES),y)
+obj-y += $(obj-m)
+endif

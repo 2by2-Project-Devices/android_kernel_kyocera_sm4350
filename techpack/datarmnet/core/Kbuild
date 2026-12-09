@@ -6,3 +6,8 @@ rmnet_core-y := rmnet_config.o rmnet_handlers.o rmnet_descriptor.o \
 rmnet_ctl-y := rmnet_ctl_client.o rmnet_ctl_ipa.o
 
 
+
+# Build in when the kernel has no loadable module support
+ifneq ($(CONFIG_MODULES),y)
+obj-y += $(obj-m)
+endif

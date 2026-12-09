@@ -33,6 +33,12 @@ endif
 ifeq ($(CONFIG_ARCH_SM6150), y)
 include $(srctree)/techpack/audio/config/sm6150auto.conf
 endif
+
+# The target .conf files build these drivers as modules (=m). Build
+# them in instead when the kernel has no loadable module support.
+ifneq ($(CONFIG_MODULES),y)
+$(foreach c,$(filter CONFIG_%,$(.VARIABLES)),$(if $(filter m,$($(c))),$(eval $(c) := y)))
+endif
 endif
 # Use USERINCLUDE when you must reference the UAPI directories only.
 USERINCLUDE     += \

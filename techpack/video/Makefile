@@ -31,6 +31,12 @@ ifeq ($(CONFIG_ARCH_SCUBA), y)
 include $(srctree)/techpack/video/config/scubavid.conf
 endif
 
+# The target .conf files build these drivers as modules (=m). Build
+# them in instead when the kernel has no loadable module support.
+ifneq ($(CONFIG_MODULES),y)
+$(foreach c,$(filter CONFIG_%,$(.VARIABLES)),$(if $(filter m,$($(c))),$(eval $(c) := y)))
+endif
+
 ifeq ($(CONFIG_ARCH_SCUBA), y)
 LINUXINCLUDE    += -include $(srctree)/techpack/video/config/scubavidconf.h
 endif
