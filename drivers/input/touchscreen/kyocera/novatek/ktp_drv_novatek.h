@@ -72,7 +72,7 @@ enum ktp_touch_easywake_req {
 #define KTP_DRV_SYSFS_LOGLEVEL			1
 #define KTP_DRV_SYSFS_RAWDATA_FORMAT	2
 
-#define KTP_DRV_LOG(fmt, arg...)		if(ts_log_level & KCTP_DEV_DEBUG_ON) pr_info(fmt, ## arg)
+#define KTP_DRV_LOG(fmt, arg...)		if(nvt_ts_log_level & KCTP_DEV_DEBUG_ON) pr_info(fmt, ## arg)
 
 struct kc_ts_data {
 	struct input_dev			*input;
@@ -93,7 +93,7 @@ struct kc_ts_data {
 	atomic_t easywake_req;
 };
 
-extern unsigned int ts_log_level;
+extern unsigned int nvt_ts_log_level;
 extern unsigned int ts_event_control;
 extern int ktp_test_mode;
 extern int ktp_dataformat;
@@ -103,10 +103,10 @@ int ktp_drv_probe_novatek(struct device *dev);
 bool kctp_get_chargemode_valid(void);
 
 
-extern u32 kctp_get_fw_type(void);
-extern int ktp_set_glove_mode(int mode);
+extern u32 nvt_kctp_get_fw_type(void);
+extern int nvt_ktp_set_glove_mode(int mode);
 extern int ktp_set_charge_mode(int mode);
-extern int kctp_get_glovemode_setting(void);
+extern int nvt_kctp_get_glovemode_setting(void);
 extern int kctp_get_chargemode_setting(void);
 
 extern void kctp_drv_esd_check_status_set(int err);
@@ -114,12 +114,12 @@ extern void kctp_drv_esd_check_status_set(int err);
 
 //extern void kctp_ctl_ts_event_control_set(bool enable);
 //extern bool kctp_ctl_ts_event_control_get(void);
-//extern void kctp_set_glovemode_setting(int mode);
-//extern u8 kctp_get_glovemode_setting(void);
+//extern void nvt_kctp_set_glovemode_setting(int mode);
+//extern u8 nvt_kctp_get_glovemode_setting(void);
 //extern void kctp_set_pocketmode_setting(int mode);
 //extern u8 kctp_get_pocketmode_setting(void);
-//extern void kctp_set_easywake_request(int mode);
-extern int kctp_get_easywake_request(void);
+//extern void nvt_kctp_set_easywake_request(int mode);
+extern int nvt_kctp_get_easywake_request(void);
 
 //extern void kctp_set_gsmmode_setting(int onoff);
 //extern int kctp_get_gsmmode_setting(void);

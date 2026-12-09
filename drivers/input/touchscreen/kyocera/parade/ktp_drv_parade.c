@@ -48,17 +48,17 @@
 #define KTP_DRIVER_NAME           "kc_touch"
 #define KTP_CLASS_NAME            "ktp"
 
-struct sysfs_data_{
+static struct sysfs_data_{
 	char command;
 	u16 start_addr;
 	u16 size;
-} sdata;
+} sdata __maybe_unused;
 
 
 /* Global Variables */
 static struct kc_ts_data *ktp_drv_data;
 
-struct kc_ts_data *ktp_drv_get_data(void)
+static struct kc_ts_data __maybe_unused *ktp_drv_get_data(void)
 {
 	return ktp_drv_data;
 }
@@ -415,7 +415,7 @@ static long ktp_ioctl(struct file *file, unsigned int cmd,
 	return err;
 }
 
-const struct file_operations ktp_fops = {
+static const struct file_operations ktp_fops = {
 	.owner = THIS_MODULE,
 	.open = ktp_open,
 	.unlocked_ioctl = ktp_ioctl,

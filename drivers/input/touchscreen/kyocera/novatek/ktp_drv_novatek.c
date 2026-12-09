@@ -52,23 +52,23 @@
 #define KTP_DRIVER_NAME           "kc_touch"
 #define KTP_CLASS_NAME            "ktp"
 
-struct sysfs_data_{
+static struct sysfs_data_{
 	char command;
 	u16 start_addr;
 	u16 size;
-} sdata;
+} sdata __maybe_unused;
 
 
 /* Global Variables */
 static struct kc_ts_data *ktp_drv_data;
 
-struct kc_ts_data *ktp_drv_get_data(void)
+static struct kc_ts_data __maybe_unused *ktp_drv_get_data(void)
 {
 	return ktp_drv_data;
 }
 
 
-unsigned int ts_log_level = 0;
+unsigned int nvt_ts_log_level = 0;
 unsigned int ts_event_control = 1;
 int ktp_test_mode = 0;
 int ktp_dataformat = 0;
@@ -83,7 +83,7 @@ extern int ktp_int_check;
 
 #define DEV_NAME "NVT-ts"
 
-u32 kctp_get_fw_type(void)
+u32 nvt_kctp_get_fw_type(void)
 {
 	if (!ktp_drv_data) {
 		pr_err("[KCTP]%s ktp_drv_data NULL", __func__);
@@ -93,7 +93,7 @@ u32 kctp_get_fw_type(void)
 	return ktp_drv_data->fw_type;
 }
 
-bool kctp_get_glovemode_valid(void)
+bool nvt_kctp_get_glovemode_valid(void)
 {
 	if (!ktp_drv_data) {
 		pr_err("[KCTP]%s ktp_drv_data NULL", __func__);
@@ -106,21 +106,21 @@ bool kctp_get_glovemode_valid(void)
 	return false;
 }
 
-void kctp_set_glovemode_setting(int mode)
+void nvt_kctp_set_glovemode_setting(int mode)
 {
 	if (!ktp_drv_data) {
 		pr_err("[KCTP]%s ktp_drv_data NULL", __func__);
 		return;
 	}
 
-	if(!kctp_get_glovemode_valid())
+	if(!nvt_kctp_get_glovemode_valid())
 		return;
 
 	atomic_set(&ktp_drv_data->glove_mode, mode);
-	ktp_set_glove_mode(mode);
+	nvt_ktp_set_glove_mode(mode);
 }
 
-int kctp_get_glovemode_setting(void)
+int nvt_kctp_get_glovemode_setting(void)
 {
 	if (!ktp_drv_data) {
 		pr_err("[KCTP]%s ktp_drv_data NULL", __func__);
@@ -193,7 +193,7 @@ bool kctp_get_easywake_valid(void)
 	return false;
 }
 
-void kctp_set_easywake_request(int mode)
+void nvt_kctp_set_easywake_request(int mode)
 {
 	if (!ktp_drv_data) {
 		pr_err("[KCTP]%s ktp_drv_data NULL", __func__);
@@ -206,7 +206,7 @@ void kctp_set_easywake_request(int mode)
 	atomic_set(&ktp_drv_data->easywake_req, mode);
 }
 
-int kctp_get_easywake_request(void)
+int nvt_kctp_get_easywake_request(void)
 {
 	if (!ktp_drv_data) {
 		pr_err("[KCTP]%s ktp_drv_data NULL", __func__);
@@ -255,11 +255,11 @@ static ssize_t ktp_drv_testmode_store(struct device *dev,
 	if(buf[0]=='1'){
 		pr_err("[KCTP]%s: test_mode ON\n", __func__);
 		ktp_test_mode = 1;
-		ts_log_level |= (KCTP_DEV_DEBUG_ON | KCTP_NVT_DEBUG_ENABLE);
+		nvt_ts_log_level |= (KCTP_DEV_DEBUG_ON | KCTP_NVT_DEBUG_ENABLE);
 	}else{
 		pr_err("[KCTP]%s: test_mode OFF\n", __func__);
 		ktp_test_mode = 0;
-		ts_log_level &= KCTP_DEV_DEBUG_OFF;
+		nvt_ts_log_level &= KCTP_DEV_DEBUG_OFF;
 	}
 
 	pr_err("[KCTP]%s: END\n", __func__);
@@ -273,9 +273,9 @@ static ssize_t ktp_drv_ctrl_show(struct device *dev,
 
 	size = snprintf(buf, KTP_MAX_PRBUF_SIZE, 
 		"%s %d\n", 
-		"ts_log_level:", ts_log_level);
+		"nvt_ts_log_level:", nvt_ts_log_level);
 
-	pr_err("[KCTP]%s: ts_log_level = %d\n", __func__, ts_log_level);
+	pr_err("[KCTP]%s: nvt_ts_log_level = %d\n", __func__, nvt_ts_log_level);
 
 
 	return size;
@@ -293,8 +293,8 @@ static ssize_t ktp_drv_ctrl_store(struct device *dev,
 	switch(command){
 		case KTP_DRV_SYSFS_LOGLEVEL:
 			pr_err("[KCTP]%s: KTP_DRV_SYSFS_LOGLEVEL\n", __func__);
-			ts_log_level = (unsigned int)value;
-			pr_err("[KCTP]%s: ts_log_level = %x\n", __func__, ts_log_level);
+			nvt_ts_log_level = (unsigned int)value;
+			pr_err("[KCTP]%s: nvt_ts_log_level = %x\n", __func__, nvt_ts_log_level);
 			break;
 		case KTP_DRV_SYSFS_RAWDATA_FORMAT:
 			pr_err("[KCTP]%s: KTP_DRV_SYSFS_RAWDATA_FORMAT\n", __func__);
@@ -359,7 +359,7 @@ static ssize_t ktp_drv_glove_mode_show(struct device *dev,
 
 	pr_err("[KCTP]%s: START\n", __func__);
 
-	glovemode = kctp_get_glovemode_setting();
+	glovemode = nvt_kctp_get_glovemode_setting();
 
 	ret = snprintf(buf, KTP_MAX_PRBUF_SIZE, 
 		"%s %d\n", 
@@ -381,13 +381,13 @@ static ssize_t ktp_drv_glove_mode_store(struct device *dev,
 
 	if(buf[0]=='0'){
 		pr_err("[KCTP]%s: glovemode OFF\n", __func__);
-		kctp_set_glovemode_setting(KTP_GLOVE_OFF);
+		nvt_kctp_set_glovemode_setting(KTP_GLOVE_OFF);
 	}else if(buf[0]=='1'){
 		pr_err("[KCTP]%s: glovemode ON\n", __func__);
-		kctp_set_glovemode_setting(KTP_GLOVE_ON);
+		nvt_kctp_set_glovemode_setting(KTP_GLOVE_ON);
 	}else if(buf[0]=='2'){
 		pr_err("[KCTP]%s: glovemode AUTO\n", __func__);
-		kctp_set_glovemode_setting(KTP_GLOVE_AUTO);
+		nvt_kctp_set_glovemode_setting(KTP_GLOVE_AUTO);
 	}else{
 		pr_err("[KCTP]%s: glovemode INVALID!!\n", __func__);
 	}
@@ -447,7 +447,7 @@ static ssize_t ktp_drv_easywake_mode_show(struct device *dev,
 
 	pr_err("[KCTP]%s: START\n", __func__);
 
-	easywake_req = kctp_get_easywake_request();
+	easywake_req = nvt_kctp_get_easywake_request();
 
 	ret = snprintf(buf, KTP_MAX_PRBUF_SIZE, 
 		"%s %d\n", 
@@ -468,10 +468,10 @@ static ssize_t ktp_drv_easywake_mode_store(struct device *dev,
 
 	if(buf[0]=='0'){
 		pr_err("[KCTP]%s: easywake_req OFF\n", __func__);
-		kctp_set_easywake_request(KTP_TOUCH_EASYWAKE_REQ_OFF);
+		nvt_kctp_set_easywake_request(KTP_TOUCH_EASYWAKE_REQ_OFF);
 	}else if(buf[0]=='1'){
 		pr_err("[KCTP]%s: easywake_req ON\n", __func__);
-		kctp_set_easywake_request(KTP_TOUCH_EASYWAKE_REQ_ON);
+		nvt_kctp_set_easywake_request(KTP_TOUCH_EASYWAKE_REQ_ON);
 	}else{
 		pr_err("[KCTP]%s: easywake_req INVALID!!\n", __func__);
 	}
@@ -683,7 +683,7 @@ static long ktp_ioctl(struct file *file, unsigned int cmd,
 	return err;
 }
 
-const struct file_operations ktp_fops = {
+static const struct file_operations ktp_fops = {
 	.owner = THIS_MODULE,
 	.open = ktp_open,
 	.unlocked_ioctl = ktp_ioctl,

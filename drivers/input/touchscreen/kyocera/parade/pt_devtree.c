@@ -758,9 +758,9 @@ static char *touch_setting_names[PT_IC_GRPNUM_NUM] = {
 };
 
 #ifdef KCTP_CUST
-struct pinctrl *kctp_pinctrl;
-struct pinctrl_state *ts_lcd_det_active;
-struct pinctrl_state *ts_lcd_det_suspend;
+static struct pinctrl *kctp_pinctrl;
+static struct pinctrl_state *ts_lcd_det_active;
+static struct pinctrl_state *ts_lcd_det_suspend;
 
 static int kctp_set_pinctrl_init(struct device *dev)
 {

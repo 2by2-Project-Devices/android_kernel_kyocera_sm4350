@@ -48,7 +48,7 @@ static char *ktp_generate_firmware_filename(void)
 	if (!filename)
 		return NULL;
 
-	fw_type = kctp_get_fw_type();
+	fw_type = nvt_kctp_get_fw_type();
 	snprintf(filename, KTP_FW_FILENAME_LEN_MAX, "%s_%02X%s", KCTP_FIRMWARE_NAME_PREFIX, fw_type, KCTP_FIRMWARE_NAME_SUFFIX);
 
 	NVT_LOG("Firmware filename: %s\n", filename);

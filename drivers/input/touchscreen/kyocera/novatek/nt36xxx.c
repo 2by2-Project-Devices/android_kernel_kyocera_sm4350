@@ -825,9 +825,9 @@ void nvt_ts_wakeup_gesture_report(uint8_t gesture_id, uint8_t *data)
 #endif
 
 #ifdef KCTP_CUST
-struct pinctrl *kctp_pinctrl;
-struct pinctrl_state *ts_lcd_det_active;
-struct pinctrl_state *ts_lcd_det_suspend;
+static struct pinctrl *kctp_pinctrl;
+static struct pinctrl_state *ts_lcd_det_active;
+static struct pinctrl_state *ts_lcd_det_suspend;
 
 static int kctp_set_pinctrl_init(struct device *dev)
 {
@@ -1536,8 +1536,8 @@ static void ktp_restore_pram_work_function(struct work_struct *work)
 
 	NVT_LOG("start\n");
 
-	mode = kctp_get_glovemode_setting();
-	ktp_set_glove_mode(mode);
+	mode = nvt_kctp_get_glovemode_setting();
+	nvt_ktp_set_glove_mode(mode);
 
 	if(kctp_get_chargemode_valid()){
 		mode = kctp_get_chargemode_setting();
@@ -2358,7 +2358,7 @@ static int32_t ktp_suspend(struct device *dev)
 		return 0;
 	}
 
-	wakeup_gesture = kctp_get_easywake_request();
+	wakeup_gesture = nvt_kctp_get_easywake_request();
 	if (wakeup_gesture)
 	{
 		/* Easywake */
@@ -2519,7 +2519,7 @@ static int32_t ktp_resume(struct device *dev)
 
 	NVT_LOG("start\n");
 
-//	wakeup_gesture = kctp_get_easywake_request();
+//	wakeup_gesture = nvt_kctp_get_easywake_request();
 	wakeup_gesture = ktp_enter_lpwg_state;
 	if (wakeup_gesture)
 	{
@@ -2830,7 +2830,7 @@ module_init(nvt_driver_init);
 module_exit(nvt_driver_exit);
 
 #ifdef KCTP_CUST
-int ktp_set_glove_mode(int mode)
+int nvt_ktp_set_glove_mode(int mode)
 {
 	uint8_t buf[8] = {0};
 	uint8_t value = GLOVE_OFF_MODE;

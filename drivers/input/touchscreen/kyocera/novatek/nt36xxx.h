@@ -83,7 +83,7 @@ typedef enum {
 
 #define NVT_LOG(fmt, args...)	 \
 	do { \
-		if (ts_log_level & KCTP_NVT_DEBUG_ENABLE) {\
+		if (nvt_ts_log_level & KCTP_NVT_DEBUG_ENABLE) {\
 				pr_err("[%s] %s %d: " fmt, NVT_I2C_NAME, __func__, __LINE__, ##args);\
 		}else{ \
 				pr_info("[%s] %s %d: " fmt, NVT_I2C_NAME, __func__, __LINE__, ##args);\
