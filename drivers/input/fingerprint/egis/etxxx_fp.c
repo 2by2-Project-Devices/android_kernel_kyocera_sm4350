@@ -767,10 +767,10 @@ int egis_power_onoff(struct egistec_data *egis, int power_onoff)
 		}
 		if (egis->pwr_by_gpio)
 			pinctrl_select_state(egis->pinctrl, egis->vcc_high);
-		else
-			regulator_enable(egis->vcc);
-		if (egis->ext_vdd_source)
-			regulator_enable(egis->vdd);
+		else if (regulator_enable(egis->vcc))
+			pr_err("[FINGERPRINT] %s failed to enable vcc\n", __func__);
+		if (egis->ext_vdd_source && regulator_enable(egis->vdd))
+			pr_err("[FINGERPRINT] %s failed to enable vdd\n", __func__);
 		egis->power_enable = true;
 
 		/* +++ add for Kyocera power drop detect +++ */

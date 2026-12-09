@@ -529,7 +529,7 @@ static int __init setup_param_fact_mode_enable(char *buf)
 early_param("androidboot.mode", setup_param_fact_mode_enable);
 #endif /* MODULE */
 
-static bool max77729_is_disable_detect_moisture()
+static bool max77729_is_disable_detect_moisture(void)
 {
 	bool ret = false;
 	int is_rev10 = 0;
@@ -554,7 +554,7 @@ static bool max77729_is_disable_detect_moisture()
 	return ret;
 }
 
-bool max77729_hvdcp_enable()
+bool max77729_hvdcp_enable(void)
 {
 	bool ret = false;
 	struct device_node *np = NULL;

@@ -465,7 +465,7 @@ static int signal_handler(p61_access_state_t state, long nfc_pid)
     }
     else
     {
-        memset(&sinfo, 0, sizeof(struct siginfo));
+        memset(&sinfo, 0, sizeof(sinfo));
         sinfo.si_signo = SIG_NFC;
         sinfo.si_code = SI_QUEUE;
         sinfo.si_int = state;
@@ -587,7 +587,7 @@ static int set_nfc_pid(unsigned long arg)
     return 0;
 }
 
-static void Control_GPIO_for_preFWDL()
+static void Control_GPIO_for_preFWDL(void)
 {
     pr_info("%s Start \n", __func__ );
 //adb shell "echo dir 159 1 > /sys/devices/platform/pinctrl/mt_gpio"
@@ -707,7 +707,7 @@ static void Control_GPIO_for_preFWDL()
     pr_info("%s End \n", __func__ );
 }
 
-static void Control_GPIO_for_postFWDL()
+static void Control_GPIO_for_postFWDL(void)
 {
     pr_info("%s Start \n", __func__ );
 //adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
@@ -747,7 +747,7 @@ static void Control_GPIO_for_postFWDL()
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_preFWCK()
+static void Control_GPIO_for_preFWCK(void)
 {
     pr_info("%s start\n", __func__);
 
@@ -846,7 +846,7 @@ static void Control_GPIO_for_preFWCK()
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_postFWCK()
+static void Control_GPIO_for_postFWCK(void)
 {
     pr_info("%s start\n", __func__);
 
@@ -889,150 +889,7 @@ static void Control_GPIO_for_postFWCK()
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_preRDTAG()
-{
-    pr_info("%s start\n", __func__);
-
-//adb shell "echo dir 159 1 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_direction_output(pn544_dev->pwr_en_gpio, 1);
-
-//adb shell "echo out 169 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_OFF);
-//    nfc_en_fet_g_pinctrl(FET_G_OFF);
-
-//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->firm_gpio, 0);
-
-//adb shell "echo out 159 1 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->pwr_en_gpio, 1);
-
-//adb shell "echo mode 13 2 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 14 2 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 15 2 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 16 2 > /sys/devices/platform/pinctrl/mt_gpio"
-#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
-    spi_ese_pinctrl(1);
-#endif
-
-//adb shell "sleep .1"
-    msleep(100);
-
-//adb shell "echo pullen 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo pullen 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo pullsel 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo pullsel 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-    i2c_nfc_pinctrl(1);
-
-//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->firm_gpio, 0);
-
-//adb shell "echo out 169 1 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_ON);
-//    nfc_en_fet_g_pinctrl(FET_G_ON);
-
-//adb shell "echo dir 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo dir 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo out 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo out 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    i2c_nfc_pinctrl(0);
-
-//adb shell "sleep .01"
-    msleep(10);
-
-//adb shell "echo out 159 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->pwr_en_gpio, 0);
-
-//adb shell "echo mode 13 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 14 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 15 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 16 0 > /sys/devices/platform/pinctrl/mt_gpio"
-#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
-    spi_ese_pinctrl(0);
-#endif
-
-//adb shell "sleep .01"
-    msleep(10);
-
-//adb shell "echo out 169 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_OFF);
-//    nfc_en_fet_g_pinctrl(FET_G_OFF);
-
-//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->firm_gpio, 0);
-
-//adb shell "echo out 159 1 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->pwr_en_gpio, 1);
-
-//adb shell "echo mode 13 2 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 14 2 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 15 2 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 16 2 > /sys/devices/platform/pinctrl/mt_gpio"
-#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
-    spi_ese_pinctrl(1);
-#endif
-
-//adb shell "sleep .1"
-    msleep(100);
-
-//adb shell "echo pullen 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo pullen 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo pullsel 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo pullsel 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-    i2c_nfc_pinctrl(1);
-
-    pr_info("%s end\n", __func__);
-}
-
-static void Control_GPIO_for_postRDTAG()
-{
-    pr_info("%s start\n", __func__);
-
-//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->firm_gpio, 0);
-
-//adb shell "echo out 169 1 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_ON);
-//    nfc_en_fet_g_pinctrl(FET_G_ON);
-
-//adb shell "echo dir 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo dir 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo out 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo out 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    i2c_nfc_pinctrl(0);
-
-//adb shell "sleep .01"
-    msleep(10);
-
-//adb shell "echo out 159 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->pwr_en_gpio, 0);
-
-//adb shell "echo mode 13 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 14 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 15 0 > /sys/devices/platform/pinctrl/mt_gpio"
-//adb shell "echo mode 16 0 > /sys/devices/platform/pinctrl/mt_gpio"
-#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
-    spi_ese_pinctrl(0);
-#endif
-
-//adb shell "sleep .01"
-    msleep(10);
-
-//adb shell "echo out 169 0 > /sys/devices/platform/pinctrl/mt_gpio"
-    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_OFF);
-//    nfc_en_fet_g_pinctrl(FET_G_OFF);
-
-    pr_info("%s end\n", __func__);
-}
-
-static void Control_GPIO_for_preWINF()
+static void Control_GPIO_for_preRDTAG(void)
 {
     pr_info("%s start\n", __func__);
 
@@ -1132,7 +989,7 @@ static void Control_GPIO_for_preWINF()
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_postWINF()
+static void Control_GPIO_for_postRDTAG(void)
 {
     pr_info("%s start\n", __func__);
 
@@ -1175,7 +1032,7 @@ static void Control_GPIO_for_postWINF()
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_preSETSB()
+static void Control_GPIO_for_preWINF(void)
 {
     pr_info("%s start\n", __func__);
 
@@ -1275,14 +1132,157 @@ static void Control_GPIO_for_preSETSB()
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_postSETSB()
+static void Control_GPIO_for_postWINF(void)
+{
+    pr_info("%s start\n", __func__);
+
+//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->firm_gpio, 0);
+
+//adb shell "echo out 169 1 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_ON);
+//    nfc_en_fet_g_pinctrl(FET_G_ON);
+
+//adb shell "echo dir 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo dir 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo out 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo out 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    i2c_nfc_pinctrl(0);
+
+//adb shell "sleep .01"
+    msleep(10);
+
+//adb shell "echo out 159 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->pwr_en_gpio, 0);
+
+//adb shell "echo mode 13 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 14 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 15 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 16 0 > /sys/devices/platform/pinctrl/mt_gpio"
+#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
+    spi_ese_pinctrl(0);
+#endif
+
+//adb shell "sleep .01"
+    msleep(10);
+
+//adb shell "echo out 169 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_OFF);
+//    nfc_en_fet_g_pinctrl(FET_G_OFF);
+
+    pr_info("%s end\n", __func__);
+}
+
+static void Control_GPIO_for_preSETSB(void)
+{
+    pr_info("%s start\n", __func__);
+
+//adb shell "echo dir 159 1 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_direction_output(pn544_dev->pwr_en_gpio, 1);
+
+//adb shell "echo out 169 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_OFF);
+//    nfc_en_fet_g_pinctrl(FET_G_OFF);
+
+//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->firm_gpio, 0);
+
+//adb shell "echo out 159 1 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->pwr_en_gpio, 1);
+
+//adb shell "echo mode 13 2 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 14 2 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 15 2 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 16 2 > /sys/devices/platform/pinctrl/mt_gpio"
+#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
+    spi_ese_pinctrl(1);
+#endif
+
+//adb shell "sleep .1"
+    msleep(100);
+
+//adb shell "echo pullen 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo pullen 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo pullsel 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo pullsel 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+    i2c_nfc_pinctrl(1);
+
+//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->firm_gpio, 0);
+
+//adb shell "echo out 169 1 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_ON);
+//    nfc_en_fet_g_pinctrl(FET_G_ON);
+
+//adb shell "echo dir 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo dir 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo out 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo out 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 51 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 50 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    i2c_nfc_pinctrl(0);
+
+//adb shell "sleep .01"
+    msleep(10);
+
+//adb shell "echo out 159 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->pwr_en_gpio, 0);
+
+//adb shell "echo mode 13 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 14 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 15 0 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 16 0 > /sys/devices/platform/pinctrl/mt_gpio"
+#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
+    spi_ese_pinctrl(0);
+#endif
+
+//adb shell "sleep .01"
+    msleep(10);
+
+//adb shell "echo out 169 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->fet_g_gpio, FET_G_OFF);
+//    nfc_en_fet_g_pinctrl(FET_G_OFF);
+
+//adb shell "echo out 17 0 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->firm_gpio, 0);
+
+//adb shell "echo out 159 1 > /sys/devices/platform/pinctrl/mt_gpio"
+    gpio_set_value(pn544_dev->pwr_en_gpio, 1);
+
+//adb shell "echo mode 13 2 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 14 2 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 15 2 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 16 2 > /sys/devices/platform/pinctrl/mt_gpio"
+#if IS_BUILTIN (CONFIG_NFC_PN553_DEVICES)
+    spi_ese_pinctrl(1);
+#endif
+
+//adb shell "sleep .1"
+    msleep(100);
+
+//adb shell "echo pullen 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo pullen 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo pullsel 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo pullsel 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 51 1 > /sys/devices/platform/pinctrl/mt_gpio"
+//adb shell "echo mode 50 1 > /sys/devices/platform/pinctrl/mt_gpio"
+    i2c_nfc_pinctrl(1);
+
+    pr_info("%s end\n", __func__);
+}
+
+static void Control_GPIO_for_postSETSB(void)
 {
     pr_info("%s start\n", __func__);
     // NOP
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_RELSB()
+static void Control_GPIO_for_RELSB(void)
 {
     pr_info("%s start\n", __func__);
 
@@ -1328,7 +1328,7 @@ static void Control_GPIO_for_RELSB()
     pr_info("%s end\n", __func__);
 }
 
-static void Control_GPIO_for_CKCMP()
+static void Control_GPIO_for_CKCMP(void)
 {
     pr_info("%s start\n", __func__);
 

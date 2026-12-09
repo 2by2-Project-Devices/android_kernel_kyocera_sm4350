@@ -511,7 +511,8 @@ static int kc_leds_gpio_probe(struct platform_device *pdev)
 
 		rc = led_classdev_register(&pdev->dev, &led->cdev);
 
-		sysfs_create_group(&led->cdev.dev->kobj,&gpio_led_attr_group);
+		if (sysfs_create_group(&led->cdev.dev->kobj,&gpio_led_attr_group))
+			pr_err("%s: failed to create sysfs group\n", __func__);
 
 		count++;
 	}

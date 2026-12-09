@@ -798,7 +798,7 @@ static int kctp_set_pinctrl_init(struct device *dev)
 
 static int kctp_set_pinctrl_select(int state)
 {
-	struct pinctrl_state *pins_state;
+	struct pinctrl_state *pins_state = NULL;
 	int ret;
 
 	pr_info("%s start state=%d\n",__func__,state);

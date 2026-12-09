@@ -330,7 +330,7 @@ static int usbpd_psy_notifier_cb(struct notifier_block *nb,
     if (event != PSY_EVENT_PROP_CHANGED)
         return NOTIFY_OK;
 
-	usbpd_check_charger_psy(pdpm);
+    usbpd_check_charger_psy(pdpm);
 
     if (psy == pdpm->usb_psy) {
         spin_lock_irqsave(&pdpm->psy_change_lock, flags);
