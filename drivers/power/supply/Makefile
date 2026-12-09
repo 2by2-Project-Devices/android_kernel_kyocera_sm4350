@@ -95,3 +95,6 @@ obj-$(CONFIG_CHARGER_WILCO)	+= wilco-charger.o
 obj-$(CONFIG_QTI_BATTERY_CHARGER)	+= qti_battery_charger_main.o
 qti_battery_charger_main-y += qti_battery_charger.o qti_typec_class.o
 obj-$(CONFIG_QCOM_POWER_SUPPLY)		+= qcom/
+obj-y								+= maxim/
+obj-$(CONFIG_NOPMI_CHARGER)		+= nopmi_chg_main.o
+nopmi_chg_main-y += nopmi_chg.o nopmi_chg_common.o nopmi_chg_jeita.o pd_policy_manager.o

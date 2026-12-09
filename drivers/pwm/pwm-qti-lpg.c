@@ -2,6 +2,11 @@
 /*
  * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #define pr_fmt(fmt) "%s: " fmt, __func__
 
@@ -22,6 +27,8 @@
 #include <linux/seq_file.h>
 #include <linux/slab.h>
 #include <linux/types.h>
+
+#define KCLIGHT_CUST
 
 #define REG_SIZE_PER_LPG	0x100
 #define LPG_BASE		"lpg-base"
@@ -1175,7 +1182,11 @@ static int qpnp_lpg_pwm_enable(struct pwm_chip *pwm_chip,
 		}
 	}
 
+#ifdef KCLIGHT_CUST
+	rc = qpnp_lpg_set_glitch_removal(lpg, false);
+#else
 	rc = qpnp_lpg_set_glitch_removal(lpg, true);
+#endif /* KCLIGHT_CUST */
 	if (rc < 0) {
 		dev_err(lpg->chip->dev, "Enable glitch-removal failed, rc=%d\n",
 							rc);
@@ -1233,10 +1244,60 @@ static int qpnp_lpg_pwm_output_types_supported(struct pwm_chip *pwm_chip,
 	return type;
 }
 
+#ifdef KCLIGHT_CUST
+static int kcled_qpnp_lpg_pwm_config(struct pwm_chip *pwm_chip,
+		struct pwm_device *pwm, const struct pwm_state *state)
+{
+	struct qpnp_lpg_channel *lpg;
+	struct lpg_ramp_config *ramp;
+
+	if (state->output_type != PWM_OUTPUT_MODULATED) {
+		return 0;
+	}
+
+	lpg = pwm_dev_to_qpnp_lpg(pwm_chip, pwm);
+	if (lpg == NULL) {
+		dev_err(pwm_chip->dev, "[KCLED]lpg not found\n");
+		return -ENODEV;
+	}
+
+	ramp = &lpg->ramp_config;
+
+	pr_notice("[KCLED] %s: polarity=%d\n", __func__, state->polarity);
+
+	if (state->polarity == 3) {
+		ramp->step_ms = 100;
+		ramp->pause_hi_count = 50;
+		ramp->pause_lo_count = 5;
+	} else if (state->polarity == 2) {
+		ramp->step_ms = 100;
+		ramp->pause_hi_count = 20;
+		ramp->pause_lo_count = 5;
+	} else if (state->polarity == 1) {
+		ramp->step_ms = 50;
+		ramp->pause_hi_count = 10;
+		ramp->pause_lo_count = 4;
+	} else {
+		ramp->step_ms = 50;
+		ramp->pause_hi_count = 4;
+		ramp->pause_lo_count = 4;
+	}
+
+	pr_notice("[KCLED] %s: pause_hi_count=%d pause_lo_count=%d\n",
+			__func__, ramp->pause_hi_count, ramp->pause_lo_count);
+
+	return 0;
+}
+#endif /* KCLIGHT_CUST */
+
 static int qpnp_lpg_pwm_apply(struct pwm_chip *pwm_chip, struct pwm_device *pwm,
 		     const struct pwm_state *state)
 {
 	int rc;
+
+#ifdef KCLIGHT_CUST
+	kcled_qpnp_lpg_pwm_config(pwm_chip, pwm, state);
+#endif /* KCLIGHT_CUST */
 
 	if (state->output_type != pwm->state.output_type) {
 		rc = qpnp_lpg_pwm_set_output_type(pwm->chip, pwm,

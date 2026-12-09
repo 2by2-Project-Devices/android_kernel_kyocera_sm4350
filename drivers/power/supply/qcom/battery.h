@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2017, 2019-2020 The Linux Foundation. All rights reserved.
@@ -13,6 +17,7 @@ struct charger_param {
 	u32 hvdcp3_max_icl_ua;
 	u32 qc4_max_icl_ua;
 	u32 forced_main_fcc;
+	u32 oem_hvdcp_fcc_ua;
 	int (*iio_read)(struct device *dev, int iio_chan, int *val);
 	int (*iio_write)(struct device *dev, int iio_chan, int val);
 };

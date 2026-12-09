@@ -9,6 +9,10 @@
  *
  * Author: Andrzej Pietrasiewicz <andrzejtp2010@gmail.com>
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 #ifndef U_FFS_H
 #define U_FFS_H
@@ -52,6 +56,12 @@ struct ffs_dev {
 	void (*ffs_closed_callback)(struct ffs_data *ffs);
 	void *(*ffs_acquire_dev_callback)(struct ffs_dev *dev);
 	void (*ffs_release_dev_callback)(struct ffs_dev *dev);
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+	/* vendor_req (1 char), vendor_data (20 chars) */
+	unsigned char vendor_req[1 + 20];
+	struct switch_dev *sdev;
+#endif
 };
 
 extern struct mutex ffs_lock;
@@ -303,5 +313,10 @@ static inline struct f_fs_opts *to_f_fs_opts(struct usb_function_instance *fi)
 {
 	return container_of(fi, struct f_fs_opts, func_inst);
 }
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+int ffs_set_vendor_req(const char *buf);
+struct ffs_dev *ffs_get_mtp_dev(void);
+#endif
 
 #endif /* U_FFS_H */

@@ -56,6 +56,10 @@ static struct resource *standard_resources;
 
 phys_addr_t __fdt_pointer __initdata;
 
+/* Vendor stub */
+unsigned int boot_reason;
+EXPORT_SYMBOL(boot_reason);
+
 /*
  * Standard memory resources
  */

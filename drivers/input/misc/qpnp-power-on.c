@@ -2,6 +2,13 @@
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2018 KYOCERA Corporation
+ * (C) 2019 KYOCERA Corporation
+ * (C) 2020 KYOCERA Corporation
+ * (C) 2021 KYOCERA Corporation
+ */
 
 #include <linux/debugfs.h>
 #include <linux/delay.h>
@@ -167,6 +174,15 @@ enum qpnp_pon_version {
 
 #define QPNP_POFF_REASON_UVLO			13
 
+#ifdef PWRKEY_DEBUG
+#define PWRKEY_DBG_PRINT(fmt, ...) printk(KERN_ERR fmt, ##__VA_ARGS__)
+#else 
+#define PWRKEY_DBG_PRINT(fmt, ...) printk(KERN_DEBUG fmt, ##__VA_ARGS__)
+#endif
+
+#define KDM_INIT_PWRKEY_KEYCODE 0xFFFFFFFF
+static int g_kdm_pwrkey_check = 0;
+static int g_kdm_pwrkey_keycode = KDM_INIT_PWRKEY_KEYCODE;
 enum pon_type {
 	PON_KPDPWR	 = PON_POWER_ON_TYPE_KPDPWR,
 	PON_RESIN	 = PON_POWER_ON_TYPE_RESIN,
@@ -417,6 +433,46 @@ static bool is_pon_gen3(struct qpnp_pon *pon)
 	return pon->subtype == PON_GEN3_PBS ||
 		pon->subtype == PON_GEN3_HLOS;
 }
+
+static int kc_get_pwr_key(char *buffer, const struct kernel_param *kp)
+{
+	int code = KDM_INIT_PWRKEY_KEYCODE;
+
+	PWRKEY_DBG_PRINT("key_cmd code:%x\n", g_kdm_pwrkey_keycode );
+	code = g_kdm_pwrkey_keycode;
+	g_kdm_pwrkey_keycode = KDM_INIT_PWRKEY_KEYCODE;
+
+	return sprintf(buffer, "0x%08X\n", code);
+}
+module_param_call(get_key, NULL, kc_get_pwr_key, NULL, 0444);
+
+void key_set_pwr_code(unsigned int code)
+{
+	PWRKEY_DBG_PRINT("key_set_pwr_code code:%x \n", code);
+	g_kdm_pwrkey_keycode = code;
+}
+void key_clr_pwr_code(void)
+{
+	g_kdm_pwrkey_keycode = KDM_INIT_PWRKEY_KEYCODE;
+	PWRKEY_DBG_PRINT("key_clr_pwr_code code:%x \n", g_kdm_pwrkey_keycode);
+}
+static int kc_set_pwr_scan_start(const char *buffer, const struct kernel_param *kp)
+{
+	int ret = 0;
+	u32 val;
+
+	ret = kstrtouint(buffer, 0, &val);
+	g_kdm_pwrkey_check = val;
+	
+	PWRKEY_DBG_PRINT("kc_set_pwr_scan_start key_cmd check:%x \n", g_kdm_pwrkey_check);
+
+	return 0;
+}
+static int kc_get_pwr_scan_start(char *buffer, const struct kernel_param *kp)
+{
+	return sprintf(buffer, "0x%08X\n", g_kdm_pwrkey_check);
+}
+module_param_call(scan_start, kc_set_pwr_scan_start, kc_get_pwr_scan_start, NULL, 0644);
 
 /**
  * qpnp_pon_set_restart_reason() - Store device restart reason in PMIC register
@@ -978,6 +1034,21 @@ static struct qpnp_pon_config *qpnp_get_cfg(struct qpnp_pon *pon, u32 pon_type)
 	return NULL;
 }
 
+/*======The debug function for development======*/
+#include <linux/rtc.h>
+static void key_debug_marker(char *annotation, u32 key_status)
+{
+	struct timespec ts;
+	struct rtc_time tm;
+
+	getnstimeofday(&ts);
+	rtc_time_to_tm(ts.tv_sec, &tm);
+	pr_notice("%s %d %d-%02d-%02d %02d:%02d:%02d.%09lu UTC\n",
+		annotation, key_status, tm.tm_year + 1900, tm.tm_mon + 1, tm.tm_mday,
+		tm.tm_hour, tm.tm_min, tm.tm_sec, ts.tv_nsec);
+}
+/*==============================================*/
+
 static int qpnp_pon_input_dispatch(struct qpnp_pon *pon, u32 pon_type)
 {
 	struct qpnp_pon_config *cfg = NULL;
@@ -1052,8 +1123,17 @@ static int qpnp_pon_input_dispatch(struct qpnp_pon *pon, u32 pon_type)
 		input_sync(pon->pon_input);
 	}
 
+	PWRKEY_DBG_PRINT("%s: %x\n", __func__, g_kdm_pwrkey_check);
+	if (g_kdm_pwrkey_check) {
+		if(key_status)
+			key_set_pwr_code(cfg->key_code);
+		else
+			key_clr_pwr_code();
+	} else {
+	key_debug_marker("pwrkey input report", pon_rt_sts & pon_rt_bit);
 	input_report_key(pon->pon_input, cfg->key_code, key_status);
 	input_sync(pon->pon_input);
+	}
 
 	cfg->old_state = !!key_status;
 
@@ -2360,6 +2440,15 @@ static int qpnp_pon_parse_dt_power_off_config(struct qpnp_pon *pon)
 	return 0;
 }
 
+#ifndef MODULE
+static u64 g_boot_reason = 0;
+static int __init setup_param_boot_reason(char *buf)
+{
+	return kstrtoull(buf, 16, &g_boot_reason);
+}
+early_param("boot_reason", setup_param_boot_reason);
+#endif /* MODULE */
+
 static int qpnp_pon_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -2484,6 +2573,12 @@ static int qpnp_pon_probe(struct platform_device *pdev)
 	}
 
 	pon->log_kpd_event = of_property_read_bool(dev->of_node, "qcom,log-kpd-event");
+
+#ifndef MODULE
+	/* boot_reason */
+	boot_reason = (int) (g_boot_reason & 0x7FFFFFFFU);
+	printk(KERN_NOTICE "Boot Reason = 0x%08x\n", boot_reason);
+#endif
 
 	/* Register the PON configurations */
 	rc = qpnp_pon_config_init(pon, pdev);

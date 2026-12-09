@@ -726,4 +726,10 @@ config CHARGER_WILCO
 
 source "drivers/power/supply/qcom/Kconfig"
 
+config NOPMI_CHARGER
+	tristate "NOPMIC virtual driver"
+	default n
+
+source "drivers/power/supply/maxim/Kconfig"
+
 endif # POWER_SUPPLY

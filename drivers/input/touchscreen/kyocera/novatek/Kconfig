@@ -1,0 +1,18 @@
+# This software is contributed or developed by KYOCERA Corporation.
+# (C) 2020 KYOCERA Corporation
+# (C) 2022 KYOCERA Corporation
+#
+#
+# Novatek NT36xxx touchscreen driver configuration
+#
+#if TOUCHSCREEN_KC_NOVATEK
+config TOUCHSCREEN_KC_NT36xxx
+	bool "Novatek NT36xxx for Kyocera"
+	default m
+	help
+	  Say Y here if you have a Novatek NT36xxx touchscreen connected
+	  to your system.
+
+	  If unsure, say N.
+
+#endif

@@ -2,6 +2,10 @@
 /*
  * Copyright (c) 2011-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 #define pr_fmt(fmt) "subsys-restart: %s(): " fmt, __func__
 
@@ -36,6 +40,10 @@
 #include <trace/events/trace_msm_ssr_event.h>
 
 #include "peripheral-loader.h"
+
+#ifdef CONFIG_ANDROID_KCJLOG
+#include <linux/kcjlog.h>
+#endif
 
 #define DISABLE_SSR 0x9889deed
 /* If set to 0x9889deed, call to subsystem_restart_dev() returns immediately */
@@ -995,6 +1003,11 @@ static void subsystem_restart_wq_func(struct work_struct *work)
 	track->p_state = SUBSYS_RESTARTING;
 	spin_unlock_irqrestore(&track->s_lock, flags);
 
+#ifdef CONFIG_ANDROID_KCJLOG
+	set_kcj_crash_info();
+	dump_kcj_log();
+#endif
+
 	/* Collect ram dumps for all subsystems in order here */
 	for_each_subsys_device(list, count, NULL, subsystem_ramdump);
 
@@ -1603,6 +1616,9 @@ static int subsys_panic(struct device *dev, void *data)
 static int ssr_panic_handler(struct notifier_block *this,
 				unsigned long event, void *ptr)
 {
+#ifdef CONFIG_ANDROID_KCJLOG
+	set_smem_kcjlog(SYSTEM_KERNEL, KIND_PANIC);
+#endif
 	bus_for_each_dev(&subsys_bus_type, NULL, NULL, subsys_panic);
 	return NOTIFY_DONE;
 }

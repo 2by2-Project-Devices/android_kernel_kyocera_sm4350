@@ -5,6 +5,10 @@
  * Copyright (C) 2003,2004 Hewlett-Packard Company
  *
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #ifndef _LINUX_BACKLIGHT_H
 #define _LINUX_BACKLIGHT_H
@@ -13,6 +17,10 @@
 #include <linux/fb.h>
 #include <linux/mutex.h>
 #include <linux/notifier.h>
+
+//#ifdef KCLIGHT_CUST
+//#include <uapi/linux/kclight_uapi.h>
+//#endif KCLIGHT_CUST
 
 /* Notes on locking:
  *
@@ -92,6 +100,10 @@ struct backlight_properties {
 #define BL_CORE_SUSPENDED	(1 << 0)	/* backlight is suspended */
 #define BL_CORE_FBBLANK		(1 << 1)	/* backlight is under an fb blank event */
 
+//#ifdef KCLIGHT_CUST
+#if 0
+	int kc_brightness_req;
+#endif /* KCLIGHT_CUST */
 };
 
 struct backlight_device {

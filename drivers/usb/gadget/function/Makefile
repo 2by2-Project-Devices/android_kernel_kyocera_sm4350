@@ -2,6 +2,10 @@
 #
 # USB peripheral controller drivers
 #
+#
+# This software is contributed or developed by KYOCERA Corporation.
+# (C) 2018 KYOCERA Corporation
+#
 
 ccflags-y			:= -I$(srctree)/drivers/usb/gadget/
 ccflags-y			+= -I$(srctree)/drivers/usb/gadget/udc/
@@ -67,3 +71,5 @@ ifeq ($(CONFIG_USB_F_RNDIS),)
 usb_f_gsi-y			+= rndis.o
 endif
 obj-$(CONFIG_USB_F_GSI)		+= usb_f_gsi.o
+usb_f_nmea-y			:= f_nmea.o
+obj-$(CONFIG_USB_F_NMEA)	+= usb_f_nmea.o

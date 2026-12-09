@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2017-2020 The Linux Foundation. All rights reserved.
@@ -65,6 +69,9 @@ struct pl_data {
 	struct votable		*pl_awake_votable;
 	struct votable		*hvdcp_hw_inov_dis_votable;
 	struct votable		*usb_icl_votable;
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	struct votable		*dc_icl_votable;
+#endif
 	struct votable		*pl_enable_votable_indirect;
 	struct votable		*cp_ilim_votable;
 	struct votable		*cp_disable_votable;
@@ -79,6 +86,11 @@ struct pl_data {
 	struct power_supply	*batt_psy;
 	struct power_supply	*usb_psy;
 	struct power_supply	*dc_psy;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	struct power_supply	*wchg_psy;
+#endif
+#endif
 	struct power_supply	*cp_master_psy;
 	int			charge_type;
 	int			total_settled_ua;
@@ -110,6 +122,7 @@ struct pl_data {
 	struct iio_channel	**iio_chan_list_cp;
 	struct iio_channel	*iio_chan_list_cp_slave;
 	struct iio_channel	**iio_chan_list_smb_parallel;
+	struct iio_channel	**iio_chan_list_qg;
 };
 
 static struct pl_data *the_chip;
@@ -168,6 +181,11 @@ static const char * const bat_smb_parallel_ext_iio_chan[] = {
 			"pl_constant_charge_current_max",
 	[BAT_SMB_PARALLEL_VOLTAGE_MAX] = "pl_voltage_max",
 	[BAT_SMB_PARALLEL_CHARGE_TYPE] = "pl_charge_type",
+};
+
+/* QG Channels */
+static const char * const bat_qg_ext_iio_chan[] = {
+	[BAT_QG_VOLTAGE_MAX] = "voltage_max",
 };
 
 /*********
@@ -233,6 +251,11 @@ static int battery_read_iio_prop(struct pl_data *chip,
 			return -ENODEV;
 		iio_chan_list = chip->iio_chan_list_smb_parallel[iio_chan];
 		break;
+	case QG:
+		if (IS_ERR_OR_NULL(chip->iio_chan_list_qg))
+			return -ENODEV;
+		iio_chan_list = chip->iio_chan_list_qg[iio_chan];
+		break;
 	default:
 		pr_err_ratelimited("iio_type %d is not supported\n", type);
 		return -EINVAL;
@@ -257,6 +280,11 @@ static int battery_write_iio_prop(struct pl_data *chip,
 		if (IS_ERR_OR_NULL(chip->iio_chan_list_smb_parallel))
 			return -ENODEV;
 		iio_chan_list = chip->iio_chan_list_smb_parallel[iio_chan];
+		break;
+	case QG:
+		if (IS_ERR_OR_NULL(chip->iio_chan_list_qg))
+			return -ENODEV;
+		iio_chan_list = chip->iio_chan_list_qg[iio_chan];
 		break;
 	default:
 		pr_err_ratelimited("iio_type %d is not supported\n", type);
@@ -1138,6 +1166,22 @@ static void fcc_stepper_work(struct work_struct *work)
 		charger_present |= pval.intval;
 	}
 
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	/*Check whether wireless charger is present or not */
+	if (!chip->wchg_psy)
+		chip->wchg_psy = power_supply_get_by_name("wireless");
+	if (chip->wchg_psy) {
+		rc = power_supply_get_property(chip->wchg_psy,
+				POWER_SUPPLY_PROP_PRESENT, &pval);
+		if (rc < 0)
+			pr_err("Couldn't get wireless Present status, rc=%d\n", rc);
+
+		charger_present |= pval.intval;
+	}
+#endif
+#endif
+
 	/*
 	 * If USB is not present, then set parallel FCC to min value and
 	 * main FCC to the effective value of FCC votable and exit.
@@ -1289,7 +1333,35 @@ static bool is_batt_available(struct pl_data *chip)
 	return true;
 }
 
+static bool is_qg_available(struct pl_data *chip)
+{
+	int rc;
+	struct iio_channel **iio_list;
+
+	if (IS_ERR(chip->iio_chan_list_qg))
+		return false;
+
+	if (!chip->iio_chan_list_qg) {
+		iio_list = get_ext_channels(chip->dev,
+				bat_qg_ext_iio_chan,
+				ARRAY_SIZE(bat_qg_ext_iio_chan));
+		if (IS_ERR(iio_list)) {
+			rc = PTR_ERR(iio_list);
+			if (rc != -EPROBE_DEFER) {
+				dev_err(chip->dev, "Failed to get channels, %d\n",
+					rc);
+				chip->iio_chan_list_qg = ERR_PTR(-EINVAL);
+			}
+			return false;
+		}
+		chip->iio_chan_list_qg = iio_list;
+	}
+
+	return true;
+}
+
 #define PARALLEL_FLOAT_VOLTAGE_DELTA_UV 50000
+#define OEM_RECHARGE_VOLTAGE_COMP_MV 200
 static int pl_fv_vote_callback(struct votable *votable, void *data,
 			int fv_uv, const char *client)
 {
@@ -1317,6 +1389,33 @@ static int pl_fv_vote_callback(struct votable *votable, void *data,
 			return rc;
 		}
 	}
+
+	if (!is_qg_available(chip)) {
+		pr_err("Couldn't get qg channels, rc=%d\n", rc);
+		return rc;
+	}
+	rc = battery_write_iio_prop(chip, QG, BAT_QG_VOLTAGE_MAX, val);
+	if (rc < 0) {
+		pr_err("Couldn't set bms fv, rc=%d\n", rc);
+		return rc;
+	}
+
+	if (!chip->usb_psy)
+		chip->usb_psy = power_supply_get_by_name("usb");
+	if (!chip->usb_psy) {
+		pr_err("Couldn't get usb psy\n");
+		return -ENODEV;
+	}
+
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	pval.intval = (fv_uv / 1000) - OEM_RECHARGE_VOLTAGE_COMP_MV;
+	rc = power_supply_set_property(chip->usb_psy,
+			POWER_SUPPLY_PROP_OEM_RECHARGE_VOL, &pval);
+	if (rc < 0) {
+		pr_err("Couldn't set usb recharge_uv, rc=%d\n", rc);
+		return rc;
+	}
+#endif
 
 	/*
 	 * check for termination at reduced float voltage and re-trigger
@@ -1422,6 +1521,19 @@ static int usb_icl_vote_callback(struct votable *votable, void *data,
 			}
 			dc_present = pval.intval;
 		}
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+		if (chip->wchg_psy) {
+			rc = power_supply_get_property(chip->wchg_psy,
+					POWER_SUPPLY_PROP_PRESENT, &pval);
+			if (rc < 0) {
+				pr_err("Couldn't get wireless PRESENT rc=%d\n", rc);
+				return rc;
+			}
+			dc_present |= pval.intval;
+		}
+#endif
+#endif
 
 		/* Don't configure ILIM if DC is present */
 		if (!dc_present)
@@ -1430,6 +1542,35 @@ static int usb_icl_vote_callback(struct votable *votable, void *data,
 
 	return 0;
 }
+
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+#define OEM_DC_INT_MAX	1050000
+static int dc_icl_vote_callback(struct votable *votable, void *data,
+			int icl_ua, const char *client)
+{
+	int rc;
+	struct pl_data *chip = data;
+	union power_supply_propval pval = {0, };
+
+	if (client == NULL)
+		icl_ua = OEM_DC_INT_MAX;
+
+	pval.intval = icl_ua;
+
+	if (!chip->dc_psy)
+		chip->dc_psy = power_supply_get_by_name("dc");
+	if (chip->dc_psy) {
+		rc = power_supply_set_property(chip->dc_psy,
+				POWER_SUPPLY_PROP_CURRENT_MAX, &pval);
+		if (rc < 0) {
+			pr_err("Couldn't set dc current_max, rc=%d\n", rc);
+			return rc;
+		}
+	}
+
+	return 0;
+}
+#endif
 
 static void pl_disable_forever_work(struct work_struct *work)
 {
@@ -2140,6 +2281,17 @@ int qcom_batt_init(struct device *dev, struct charger_param *chg_param)
 		chip->usb_icl_votable = NULL;
 		goto destroy_votable;
 	}
+
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	chip->dc_icl_votable = create_votable("DC_ICL", VOTE_MIN,
+					dc_icl_vote_callback,
+					chip);
+	if (IS_ERR(chip->dc_icl_votable)) {
+		rc = PTR_ERR(chip->dc_icl_votable);
+		chip->dc_icl_votable = NULL;
+		goto destroy_votable;
+	}
+#endif
 
 	chip->pl_disable_votable = create_votable("PL_DISABLE", VOTE_SET_ANY,
 					pl_disable_vote_callback,

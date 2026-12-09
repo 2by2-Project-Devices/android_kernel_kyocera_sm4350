@@ -58,6 +58,10 @@ static bool sdhci_send_command(struct sdhci_host *host, struct mmc_command *cmd)
 
 void sdhci_dumpregs(struct sdhci_host *host)
 {
+#ifdef CONFIG_KC_MMC
+	struct mmc_host *mmc = host->mmc;
+#endif
+
 	mmc_log_string(host->mmc,
 	"BLOCK_SIZE=0x%08x BLOCK_COUNT=0x%08x COMMAND=0x%08x INT_STATUS=0x%08x INT_ENABLE=0x%08x SIGNAL_ENABLE=0x%08x\n",
 	sdhci_readw(host, SDHCI_BLOCK_SIZE),
@@ -132,6 +136,16 @@ void sdhci_dumpregs(struct sdhci_host *host)
 
 #ifdef CONFIG_MMC_IPC_LOGGING
 	host->mmc->stop_tracing = true;
+#endif
+
+#ifdef CONFIG_KC_MMC
+	pr_notice("%s: clk: %d claimer: %s pwr: %d\n",
+		mmc_hostname(mmc), host->clock,
+		mmc->claimer->task->comm, host->pwr);
+	pr_notice("%s: rpmstatus[pltfm](runtime-suspend:usage_count:disable_depth)(%d:%d:%d)\n",
+	mmc_hostname(mmc), mmc->parent->power.runtime_status,
+		atomic_read(&mmc->parent->power.usage_count),
+		mmc->parent->power.disable_depth);
 #endif
 
 	SDHCI_DUMP("============================================\n");
@@ -3097,6 +3111,9 @@ static void sdhci_cmd_irq(struct sdhci_host *host, u32 intmask, u32 *intmask_p)
 			  -EILSEQ;
 #if defined(CONFIG_SDC_QTI)
 		host->mmc->err_stats[MMC_ERR_AUTO_CMD]++;
+#endif
+#ifdef CONFIG_KC_MMC
+		sdhci_dumpregs(host);
 #endif
 		if (mrq->sbc && (host->flags & SDHCI_AUTO_CMD23)) {
 			mrq->sbc->error = err;

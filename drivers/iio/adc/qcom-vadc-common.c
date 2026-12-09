@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 // SPDX-License-Identifier: GPL-2.0
 #include <linux/bug.h>
 #include <linux/kernel.h>
@@ -317,6 +321,80 @@ static const struct vadc_map_pt adcmap_batt_therm_400k[] = {
 	{32,	940},
 	{30,	960},
 	{28,	980}
+};
+
+static const struct vadc_map_pt adcmap_oem_therm[] = {
+	{ 1833307,	-40000 },
+	{ 1816197,	-35000 },
+	{ 1793380,	-30000 },
+	{ 1763518,	-25000 },
+	{ 1725124,	-20000 },
+	{ 1676918,	-15000 },
+	{ 1617794,	-10000 },
+	{ 1546992,	-5000 },
+	{ 1464726,	0 },
+	{ 1371644,	5000 },
+	{ 1269595,	10000 },
+	{ 1161124,	15000 },
+	{ 1049301,	20000 },
+	{ 937500,	25000 },
+	{ 828809,	30000 },
+	{ 725871,	35000 },
+	{ 630613,	40000 },
+	{ 544302,	45000 },
+	{ 467285,	50000 },
+	{ 399678,	55000 },
+	{ 340935,	60000 },
+	{ 290348,	65000 },
+	{ 247171,	70000 },
+	{ 210337,	75000 },
+	{ 179176,	80000 },
+	{ 152804,	85000 },
+	{ 130507,	90000 },
+	{ 111730,	95000 },
+	{ 95791,	100000 },
+	{ 82358,	105000 },
+	{ 70974,	110000 },
+	{ 61310,	115000 },
+	{ 53133,	120000 },
+	{ 46124,	125000 },
+};
+
+static const struct vadc_map_pt adcmap_oem_therm_pmk8003[] = {
+	{ 4397119,	-40000 },
+	{ 3088599,	-35000 },
+	{ 2197225,	-30000 },
+	{ 1581881,	-25000 },
+	{ 1151037,	-20000 },
+	{ 846579,	-15000 },
+	{ 628988,	-10000 },
+	{ 471632,	-5000 },
+	{ 357012,	0 },
+	{ 272500,	5000 },
+	{ 209710,	10000 },
+	{ 162651,	15000 },
+	{ 127080,	20000 },
+	{ 100000,	25000 },
+	{ 79222,	30000 },
+	{ 63167,	35000 },
+	{ 50677,	40000 },
+	{ 40904,	45000 },
+	{ 33195,	50000 },
+	{ 27091,	55000 },
+	{ 22224,	60000 },
+	{ 18323,	65000 },
+	{ 15184,	70000 },
+	{ 12635,	75000 },
+	{ 10566,	80000 },
+	{ 8873,		85000 },
+	{ 7481,		90000 },
+	{ 6337,		95000 },
+	{ 5384,		100000 },
+	{ 4594,		105000 },
+	{ 3934,		110000 },
+	{ 3380,		115000 },
+	{ 2916,		120000 },
+	{ 2522,		125000 },
 };
 
 static const struct vadc_map_pt adcmap7_die_temp[] = {
@@ -667,6 +745,14 @@ static int qcom_vadc7_scale_hw_calib_die_temp(
 				const struct vadc_prescale_ratio *prescale,
 				const struct adc5_data *data,
 				u16 adc_code, int *result_mdec);
+static int qcom_vadc7_scale_oem_therm(
+				const struct vadc_prescale_ratio *prescale,
+				const struct adc5_data *data,
+				u16 adc_code, int *result_mdec);
+static int qcom_vadc7_scale_oem_therm_pmk8003(
+				const struct vadc_prescale_ratio *prescale,
+				const struct adc5_data *data,
+				u16 adc_code, int *result_mdec);
 
 static struct qcom_adc5_scale_type scale_adc5_fn[] = {
 	[SCALE_HW_CALIB_DEFAULT] = {qcom_vadc_scale_hw_calib_volt},
@@ -695,6 +781,8 @@ static struct qcom_adc5_scale_type scale_adc5_fn[] = {
 	[SCALE_HW_CALIB_PM5_GEN3_USB_IN_I] = {qcom_adc5_gen3_scale_hw_calib_usb_in_current},
 	[SCALE_HW_CALIB_PM7_SMB_TEMP] = {qcom_vadc_scale_hw_pm7_smb_temp},
 	[SCALE_HW_CALIB_PM7_CHG_TEMP] = {qcom_vadc_scale_hw_pm7_chg_temp},
+	[SCALE_OEM_THERM] = {qcom_vadc7_scale_oem_therm},
+	[SCALE_OEM_THERM_PMK8003] = {qcom_vadc7_scale_oem_therm_pmk8003},
 };
 
 static int qcom_vadc_map_voltage_temp(const struct vadc_map_pt *pts,
@@ -1138,7 +1226,7 @@ static int qcom_vadc_scale_hw_pm7_chg_temp(
 	result_uv = qcom_vadc_scale_code_voltage_factor(adc_code,
 				prescale, data, 1);
 
-	/* T(C) = Vadc/0.0033 – 277.12 */
+	/* T(C) = Vadc/0.0033 - 277.12 */
 	temp = div_s64((30303LL * result_uv) - (27712 * 1000000LL), 100000);
 	pr_debug("adc_code: %u result_uv: %d temp: %lld\n", adc_code, result_uv,
 		temp);
@@ -1409,6 +1497,50 @@ int32_t adc_tm_absolute_rthr_gen3(struct adc_tm_config *tm_config)
 	return 0;
 }
 EXPORT_SYMBOL(adc_tm_absolute_rthr_gen3);
+
+static int qcom_vadc7_scale_oem_therm(
+				const struct vadc_prescale_ratio *prescale,
+				const struct adc5_data *data,
+				u16 adc_code, int *result_mdec)
+{
+	s64 voltage = 0, adc_vdd_ref_mv = 1875;
+
+	if (adc_code > VADC5_MAX_CODE)
+		adc_code = 0;
+
+	/* (ADC code * vref_vadc (1.875V)) / full_scale_code */
+	voltage = (s64) adc_code * adc_vdd_ref_mv * 1000;
+	voltage = div64_s64(voltage, data->full_scale_code_volt);
+	return qcom_vadc_map_voltage_temp(adcmap_oem_therm,
+				 ARRAY_SIZE(adcmap_oem_therm),
+				 voltage, result_mdec);
+}
+
+static int qcom_vadc7_scale_oem_therm_pmk8003(
+				const struct vadc_prescale_ratio *prescale,
+				const struct adc5_data *data,
+				u16 adc_code, int *result_mdec)
+{
+	s64 resistance = 0;
+	int ret, result = 0;
+
+	if (adc_code >= RATIO_MAX_ADC7)
+		return -EINVAL;
+
+	/* (ADC code * R_PULLUP (100Kohm)) / (full_scale_code - ADC code)*/
+	resistance = (s64) adc_code * R_PU_100K;
+	resistance = div64_s64(resistance, (RATIO_MAX_ADC7 - adc_code));
+
+	ret = qcom_vadc_map_voltage_temp(adcmap_oem_therm_pmk8003,
+				 ARRAY_SIZE(adcmap_oem_therm_pmk8003),
+				 resistance, &result);
+	if (ret)
+		return ret;
+
+	*result_mdec = result;
+
+	return 0;
+}
 
 int qcom_vadc_scale(enum vadc_scale_fn_type scaletype,
 		    const struct vadc_linear_graph *calib_graph,

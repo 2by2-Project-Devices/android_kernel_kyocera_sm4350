@@ -194,6 +194,12 @@
  * of the Gadget, USB Mass Storage, and SCSI protocols.
  */
 
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2018 KYOCERA Corporation
+ * (C) 2020 KYOCERA Corporation
+ * (C) 2021 KYOCERA Corporation
+ */
 
 /* #define VERBOSE_DEBUG */
 /* #define DUMP_MSGS */
@@ -225,6 +231,9 @@
 
 #include "configfs.h"
 
+#if IS_BUILTIN(CONFIG_SWITCH)
+#include <linux/switch.h>
+#endif
 
 /*------------------------------------------------------------------------*/
 
@@ -232,6 +241,17 @@
 #define FSG_DRIVER_VERSION	"2009/09/11"
 
 static const char fsg_string_interface[] = "Mass Storage";
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+#define VENDOR_NAME		"KYOCERA"
+#define PRODUCT_NAME		"MSS"
+#define RELEASE_NO		0x0100
+#define KC_VENDOR_NAME		"change_mode"
+
+#define FSG_NO_INTR_EP		1
+#define FSG_NO_DEVICE_STRINGS	1
+#define FSG_NO_OTG		1
+#endif
 
 #include "storage_common.h"
 #include "f_mass_storage.h"
@@ -287,6 +307,10 @@ struct fsg_common {
 	struct fsg_lun		*luns[FSG_MAX_LUNS];
 	struct fsg_lun		*curlun;
 
+#if IS_BUILTIN(CONFIG_SWITCH)
+	unsigned int		curlun_offset;
+#endif
+
 	unsigned int		bulk_out_maxpacket;
 	enum fsg_state		state;		/* For exception handling */
 	unsigned int		exception_req_tag;
@@ -314,6 +338,16 @@ struct fsg_common {
 	void			*private_data;
 
 	char inquiry_string[INQUIRY_STRING_LEN];
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+	char lun_mode[16];
+
+	/* vendor_cmd (1 char), vendor_data (16 chars) */
+	unsigned char vendor_data[1 + 16];
+	unsigned char vendor_data2[1 + 16];
+	unsigned char vendor_data3[1 + 16];
+	struct switch_dev	*sdev;
+#endif
 };
 
 struct fsg_dev {
@@ -2057,6 +2091,47 @@ static int do_scsi_command(struct fsg_common *common)
 		/* Fall through */
 
 	default:
+#if IS_BUILTIN(CONFIG_SWITCH)
+		if (common->cmnd[0] == common->vendor_data[0]) {
+			common->data_size_from_cmnd = 0;
+			/* check cmd */
+			if (!strncmp(&common->cmnd[1], &common->vendor_data[1], 15)) {
+				if (fsg_is_set(common)) {
+					switch_set_state(common->sdev, 0);
+					switch_set_state(common->sdev, 1);
+					reply = 0;
+				}
+				else {
+					printk(KERN_ERR "fsg is not set\n");
+					reply = -EINVAL;
+				}
+			} else if(!strncmp(&common->cmnd[1], &common->vendor_data2[1], 15)) {
+				if (fsg_is_set(common)) {
+					switch_set_state(common->sdev, 0);
+					switch_set_state(common->sdev, 2);
+					reply = 0;
+				}
+				else {
+					printk(KERN_ERR "fsg is not set\n");
+					reply = -EINVAL;
+				}
+			} else if(!strncmp(&common->cmnd[2], &common->vendor_data3[2], 15)) {
+				if (fsg_is_set(common)) {
+					switch_set_state(common->sdev, 0);
+					switch_set_state(common->sdev, 2);
+					reply = 0;
+				}
+				else {
+					printk(KERN_ERR "fsg is not set\n");
+					reply = -EINVAL;
+				}
+			} else {
+				printk(KERN_ERR "check_cmd error!!\n");
+				reply = -EINVAL;
+			}
+			break;
+		}
+#endif
 unknown_cmnd:
 		common->data_size_from_cmnd = 0;
 		sprintf(unknown, "Unknown x%02x", common->cmnd[0]);
@@ -2154,7 +2229,11 @@ static int received_cbw(struct fsg_dev *fsg, struct fsg_buffhd *bh)
 		common->data_dir = DATA_DIR_NONE;
 	common->lun = cbw->Lun;
 	if (common->lun < ARRAY_SIZE(common->luns))
+#if IS_BUILTIN(CONFIG_SWITCH)
+		common->curlun = common->luns[common->curlun_offset + common->lun];
+#else
 		common->curlun = common->luns[common->lun];
+#endif
 	else
 		common->curlun = NULL;
 	common->tag = cbw->Tag;
@@ -2296,9 +2375,15 @@ reset:
 
 	common->running = 1;
 	for (i = 0; i < ARRAY_SIZE(common->luns); ++i)
+#if IS_BUILTIN(CONFIG_SWITCH)
+		if (common->luns[common->curlun_offset + i])
+			common->luns[common->curlun_offset + i]->unit_attention_data =
+				SS_RESET_OCCURRED;
+#else
 		if (common->luns[i])
 			common->luns[i]->unit_attention_data =
 				SS_RESET_OCCURRED;
+#endif
 	return rc;
 }
 
@@ -2853,6 +2938,12 @@ int fsg_common_create_luns(struct fsg_common *common, struct fsg_config *cfg)
 	char buf[8]; /* enough for 100000000 different numbers, decimal */
 	int i, rc;
 
+#if IS_BUILTIN(CONFIG_SWITCH)
+	cfg->vendor_name	= VENDOR_NAME;
+	cfg->product_name	= PRODUCT_NAME;
+	cfg->release		= RELEASE_NO;
+#endif
+
 	fsg_common_remove_luns(common);
 
 	for (i = 0; i < cfg->nluns; ++i) {
@@ -2941,7 +3032,9 @@ static int fsg_bind(struct usb_configuration *c, struct usb_function *f)
 					  fsg->common->can_stall);
 		if (ret)
 			return ret;
-		fsg_common_set_inquiry_string(fsg->common, NULL, NULL);
+#if IS_BUILTIN(CONFIG_SWITCH)
+		fsg_common_set_inquiry_string(fsg->common, VENDOR_NAME, PRODUCT_NAME);
+#endif
 	}
 
 	if (!common->thread_task) {
@@ -2954,6 +3047,9 @@ static int fsg_bind(struct usb_configuration *c, struct usb_function *f)
 			common->state = FSG_STATE_TERMINATED;
 			return ret;
 		}
+#if IS_BUILTIN(CONFIG_SWITCH)
+		strcpy(common->lun_mode, "");
+#endif
 		DBG(common, "I/O thread pid: %d\n",
 		    task_pid_nr(common->thread_task));
 		wake_up_process(common->thread_task);
@@ -3456,7 +3552,9 @@ static struct usb_function *fsg_alloc(struct usb_function_instance *fi)
 	fsg->function.free_func	= fsg_free;
 
 	fsg->common               = common;
-
+#if IS_BUILTIN(CONFIG_SWITCH)
+	common->curlun_offset = 0;
+#endif
 	return &fsg->function;
 }
 
@@ -3500,3 +3598,69 @@ void fsg_config_from_params(struct fsg_config *cfg,
 	cfg->fsg_num_buffers = fsg_num_buffers;
 }
 EXPORT_SYMBOL_GPL(fsg_config_from_params);
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+void set_vendor_sdev(struct fsg_common *common, struct switch_dev *sdevice)
+{
+	common->sdev = sdevice;
+}
+EXPORT_SYMBOL_GPL(set_vendor_sdev);
+
+int set_vendor_cmd_1(const char *buf, struct fsg_common *common)
+{
+	if(common->vendor_data == NULL)
+		return -EINVAL;
+
+	return sscanf(buf, "%2x%16s", (unsigned int*)&common->vendor_data,
+		&common->vendor_data[1]);
+}
+EXPORT_SYMBOL_GPL(set_vendor_cmd_1);
+
+int set_vendor_cmd_2(const char *buf, struct fsg_common *common)
+{
+	if(common->vendor_data == NULL)
+		return -EINVAL;
+
+	return sscanf(buf, "%2x%16s", (unsigned int*)&common->vendor_data2,
+		&common->vendor_data2[1]);
+}
+EXPORT_SYMBOL(set_vendor_cmd_2);
+
+int set_vendor_cmd_3(const char *buf, struct fsg_common *common)
+{
+	if(common->vendor_data == NULL)
+		return -EINVAL;
+
+	return sscanf(buf, "%2x%16s", (unsigned int*)&common->vendor_data3,
+		 &common->vendor_data3[1]);
+}
+EXPORT_SYMBOL(set_vendor_cmd_3);
+
+ssize_t get_lun_chg( char *buf, struct fsg_common *common)
+{
+	return snprintf(buf, PAGE_SIZE, "luns:%u, lun_mode:%s\n", common->lun, common->lun_mode);
+}
+
+int set_lun_chg(const char *buf, struct fsg_common *common)
+{
+	if (strncmp(buf, common->lun_mode, 2)) {
+		if (!strncmp(buf, "cd", 2)) {
+			strcpy(common->lun_mode,"cd");
+			common->curlun_offset = 1;
+			(*common->luns)->cdrom = 1;
+			(*common->luns)->ro = 1;
+			(*common->luns)->removable = 0;
+		} else if (!strncmp(buf, "sd", 2)) {
+			strcpy(common->lun_mode,"sd");
+			fsg_lun_close((*common->luns));
+			common->curlun_offset = 0;
+			(*common->luns)->removable = 1;
+			(*common->luns)->cdrom = 0;
+			(*common->luns)->ro = 1;
+		} else {
+			return -EINVAL;
+		}
+	}
+	return 0;
+}
+#endif

@@ -7,6 +7,11 @@
  * Authors: Felipe Balbi <balbi@ti.com>,
  *	    Sebastian Andrzej Siewior <bigeasy@linutronix.de>
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/clk.h>
 #include <linux/version.h>
@@ -45,6 +50,16 @@ static int count;
 static struct dwc3 *dwc3_instance[DWC_CTRL_COUNT];
 
 static void dwc3_check_params(struct dwc3 *dwc);
+
+static int g_full_speed_fact = 0;
+#ifndef MODULE
+static int __init core_setup_full_speed_fact(char *buf)
+{
+	g_full_speed_fact = 1;
+	return 0;
+}
+early_param("full_speed_fact", core_setup_full_speed_fact);
+#endif /* MODULE */
 
 /**
  * dwc3_get_dr_mode - Validates and sets dr_mode
@@ -257,7 +272,9 @@ static int dwc3_core_soft_reset(struct dwc3 *dwc)
 			 * Setting Max speed as high when USB3 PHY initialiation
 			 * is failing and USB superspeed can't be supported.
 			 */
-			dwc->maximum_speed = USB_SPEED_HIGH;
+			if (g_full_speed_fact == 0) {
+				dwc->maximum_speed = USB_SPEED_HIGH;
+			}
 		} else if (ret) {
 			pr_err("%s: usb_phy_init(dwc->usb3_phy) returned %d\n",
 					__func__, ret);
@@ -1512,10 +1529,12 @@ static void dwc3_get_properties(struct dwc3 *dwc)
 				"snps,dis_u2_susphy_quirk");
 	dwc->dis_enblslpm_quirk = device_property_read_bool(dev,
 				"snps,dis_enblslpm_quirk");
-	dwc->dis_u1_entry_quirk = device_property_read_bool(dev,
-				"snps,dis-u1-entry-quirk");
-	dwc->dis_u2_entry_quirk = device_property_read_bool(dev,
-				"snps,dis-u2-entry-quirk");
+//	dwc->dis_u1_entry_quirk = device_property_read_bool(dev,
+//				"snps,dis-u1-entry-quirk");
+	dwc->dis_u1_entry_quirk = false;
+//	dwc->dis_u2_entry_quirk = device_property_read_bool(dev,
+//				"snps,dis-u2-entry-quirk");
+	dwc->dis_u2_entry_quirk = false;
 	dwc->dis_rxdet_inp3_quirk = device_property_read_bool(dev,
 				"snps,dis_rxdet_inp3_quirk");
 	dwc->dis_u2_freeclk_exists_quirk = device_property_read_bool(dev,
@@ -1712,6 +1731,10 @@ static int dwc3_probe(struct platform_device *pdev)
 	dwc->regs_size	= resource_size(&dwc_res);
 
 	dwc3_get_properties(dwc);
+
+	if (g_full_speed_fact == 1) {
+		dwc->maximum_speed = USB_SPEED_FULL;
+	}
 
 	dwc->reset = devm_reset_control_array_get(dev, true, true);
 	if (IS_ERR(dwc->reset))

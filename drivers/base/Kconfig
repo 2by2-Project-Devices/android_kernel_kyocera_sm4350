@@ -1,3 +1,6 @@
+# This software is contributed or developed by KYOCERA Corporation.
+# (C) 2021 KYOCERA Corporation
+#
 # SPDX-License-Identifier: GPL-2.0
 menu "Generic Driver Options"
 
@@ -204,5 +207,10 @@ config GENERIC_ARCH_TOPOLOGY
 	  CPU capacity information from DT, usage of such information for
 	  appropriate scaling, sysfs interface for reading capacity values at
 	  runtime.
+
+config KC_UEVENT
+       tristate "uevent number change available"
+       depends on POWER_SUPPLY
+       default n
 
 endmenu

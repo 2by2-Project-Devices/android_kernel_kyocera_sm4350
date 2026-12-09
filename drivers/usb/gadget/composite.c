@@ -4,6 +4,10 @@
  *
  * Copyright (C) 2006-2008 David Brownell
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 /* #define VERBOSE_DEBUG */
 
@@ -22,6 +26,11 @@
 #include <asm/unaligned.h>
 
 #include "u_os_desc.h"
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+#include "u_fs.h"
+#include <linux/switch.h>
+#endif
 
 /**
  * struct usb_os_string - represents OS String to be reported by a gadget
@@ -876,6 +885,16 @@ static int set_config(struct usb_composite_dev *cdev,
 	unsigned		power = gadget_is_otg(gadget) ? 8 : 100;
 	int			tmp;
 
+	/*
+	 * ignore 2nd time SET_CONFIGURATION
+	 * only for same config value twice.
+	 */
+	if (cdev->config && (cdev->config->bConfigurationValue == number)) {
+		DBG(cdev, "already in the same config with value %d\n",
+						number);
+		return 0;
+	}
+
 	if (number) {
 		list_for_each_entry(c, &cdev->configs, list) {
 			if (c->bConfigurationValue == number) {
@@ -1490,6 +1509,9 @@ static void composite_setup_complete(struct usb_ep *ep, struct usb_request *req)
 {
 	struct usb_composite_dev *cdev;
 
+#if IS_BUILTIN(CONFIG_SWITCH)
+	struct ffs_dev *dev = NULL;
+#endif
 	if (req->status || req->actual != req->length)
 		DBG((struct usb_composite_dev *) ep->driver_data,
 				"setup complete --> %d, %d/%d\n",
@@ -1504,6 +1526,16 @@ static void composite_setup_complete(struct usb_ep *ep, struct usb_request *req)
 	 */
 	if (!req->context)
 		return;
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+	dev = ffs_get_mtp_dev();
+	if (dev) {
+		if (!strncmp(req->buf, &dev->vendor_req[1], 19)) {
+			switch_set_state(dev->sdev, 0);
+			switch_set_state(dev->sdev, 2);
+		}
+	}
+#endif
 
 	cdev = req->context;
 
@@ -1757,11 +1789,11 @@ composite_setup(struct usb_gadget *gadget, const struct usb_ctrlrequest *ctrl)
 					cdev->desc.bcdUSB = cpu_to_le16(0x0320);
 					cdev->desc.bMaxPacketSize0 = 9;
 				} else {
-					cdev->desc.bcdUSB = cpu_to_le16(0x0210);
+					cdev->desc.bcdUSB = cpu_to_le16(0x0200);
 				}
 			} else {
 				if (gadget->lpm_capable)
-					cdev->desc.bcdUSB = cpu_to_le16(0x0201);
+					cdev->desc.bcdUSB = cpu_to_le16(0x0200);
 				else
 					cdev->desc.bcdUSB = cpu_to_le16(0x0200);
 			}
@@ -2114,6 +2146,19 @@ try_fun_setup:
 				goto done;
 			}
 
+#if IS_BUILTIN(CONFIG_SWITCH)
+			{
+				struct ffs_dev *dev = NULL;
+				dev = ffs_get_mtp_dev();
+				if (dev) {
+					if ((ctrl->bRequest == dev->vendor_req[0]) &&
+						((ctrl->bRequestType & USB_DIR_IN) ==  USB_DIR_OUT)) {
+						value = w_length;
+						goto check_value;
+					}
+				}
+			}
+#endif
 			/* try the only function in the current config */
 			if (!list_is_singular(&c->functions))
 				goto done;

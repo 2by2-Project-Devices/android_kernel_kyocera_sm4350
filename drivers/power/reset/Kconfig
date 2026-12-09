@@ -1,3 +1,8 @@
+#
+# This software is contributed or developed by KYOCERA Corporation.
+# (C) 2021 KYOCERA Corporation
+#
+
 # SPDX-License-Identifier: GPL-2.0-only
 menuconfig POWER_RESET
 	bool "Board level reset or power off"
@@ -301,6 +306,13 @@ config NVMEM_REBOOT_MODE
 	  get reboot mode arguments and store it in a NVMEM cell,
 	  then the bootloader can read it and take different
 	  action according to the mode.
+
+config EX_RAMDUMP
+	bool "EX ramdump"
+	default n
+	help
+	Say Y here if you want to support the EX ramdump.
+	When in doubt, say "N".
 
 endif
 

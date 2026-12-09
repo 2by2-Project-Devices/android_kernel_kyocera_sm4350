@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2018-2021 The Linux Foundation. All rights reserved.
@@ -13,6 +17,8 @@
 #include <linux/of.h>
 #include <linux/of_device.h>
 #include <linux/of_irq.h>
+#include <linux/of_gpio.h>
+#include <linux/gpio/consumer.h>
 #include <linux/log2.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/of_regulator.h>
@@ -218,6 +224,12 @@ struct smb_dt_props {
 	int			term_current_src;
 	int			term_current_thresh_hi_ma;
 	int			term_current_thresh_lo_ma;
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	int			term_current_hi_ma_default;
+	int			term_current_lo_ma_default;
+	int			term_current_hi_ma_wchg;
+	int			term_current_lo_ma_wchg;
+#endif
 };
 
 struct smb5 {
@@ -228,6 +240,12 @@ struct smb5 {
 	struct iio_channel	*iio_chans;
 	struct iio_chan_spec	*iio_chan_ids;
 };
+
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+static struct smb5 *the_chip;
+
+static int smb5_configure_iterm_thresholds(struct smb5 *chip);
+#endif
 
 static int __debug_mask;
 
@@ -319,7 +337,7 @@ static int smb5_chg_config_init(struct smb5 *chip)
 		chip->chg.chg_param.smb_version = PM7250B;
 		chg->param = smb5_pm8150b_params;
 		chg->name = "pm7250b_charger";
-		chg->wa_flags |= CHG_TERMINATION_WA;
+		chg->wa_flags |= CHG_TERMINATION_WA | USBIN_OV_WA;
 		chg->uusb_moisture_protection_capable = true;
 		break;
 	case PM6150:
@@ -407,6 +425,22 @@ static int smb5_configure_internal_pull(struct smb_charger *chg, int type,
 	return rc;
 }
 
+static int g_sp_mode_enable = 0;
+static int g_kfbm_enable = 0;
+#ifndef MODULE
+static int __init setup_param_fact_mode_enable(char *buf)
+{
+	if (strcmp(buf, "kcfactsp") == 0) {
+		g_sp_mode_enable = 1;
+	}
+	if (strcmp(buf, "kcfactory") == 0) {
+		g_kfbm_enable = 1;
+	}
+	return 0;
+}
+early_param("androidboot.mode", setup_param_fact_mode_enable);
+#endif /* MODULE */
+
 #define MICRO_1P5A			1500000
 #define MICRO_P1A			100000
 #define MICRO_1PA			1000000
@@ -453,6 +487,12 @@ static int smb5_parse_dt_misc(struct smb5 *chip, struct device_node *node)
 
 	chg->lpd_disabled = chg->lpd_disabled ||
 			of_property_read_bool(node, "qcom,lpd-disable");
+
+	if(g_sp_mode_enable || g_kfbm_enable){
+		chg->lpd_disabled = true;
+	}
+	pr_info("%s lpd_disabled=%d\n", __func__, chg->lpd_disabled);
+	pr_info("%s g_sp_mode_enable=%d, g_kfbm_enable=%d\n", __func__, g_sp_mode_enable, g_kfbm_enable);
 
 	rc = of_property_read_u32(node, "qcom,wd-bark-time-secs",
 					&chip->dt.wd_bark_time);
@@ -592,11 +632,42 @@ static int smb5_parse_dt_misc(struct smb5 *chip, struct device_node *node)
 	if (chg->chg_param.hvdcp2_max_icl_ua <= 0)
 		chg->chg_param.hvdcp2_max_icl_ua = MICRO_3PA;
 
+	of_property_read_u32(node, "qcom,hvdcp-fcc-max-ua",
+					&chg->chg_param.oem_hvdcp_fcc_ua);
+	if (chg->chg_param.oem_hvdcp_fcc_ua <= 0)
+		chg->chg_param.oem_hvdcp_fcc_ua = MICRO_3PA;
+
 	/* Used only in Adapter CV mode of operation */
 	of_property_read_u32(node, "qcom,qc4-max-icl-ua",
 					&chg->chg_param.qc4_max_icl_ua);
 	if (chg->chg_param.qc4_max_icl_ua <= 0)
 		chg->chg_param.qc4_max_icl_ua = MICRO_4PA;
+
+	rc = of_property_read_u32(node, "oem,thermal-limit-level",
+			&chg->oem_thermal_limit_level);
+	if (rc < 0)
+		chg->oem_thermal_limit_level = chg->thermal_levels;
+
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	if (of_find_property(node, "oem,dcin-mitigation", &byte_len)) {
+		chg->oem_dcin_mitigation = devm_kzalloc(chg->dev, byte_len,
+			GFP_KERNEL);
+
+		if (chg->oem_dcin_mitigation == NULL)
+			return -ENOMEM;
+
+		chg->oem_dcin_levels = byte_len / sizeof(u32);
+		rc = of_property_read_u32_array(node,
+				"oem,dcin-mitigation",
+				chg->oem_dcin_mitigation,
+				chg->oem_dcin_levels);
+		if (rc < 0) {
+			dev_err(chg->dev,
+				"Couldn't read threm limits rc = %d\n", rc);
+			return rc;
+		}
+	}
+#endif
 
 	return 0;
 }
@@ -686,11 +757,42 @@ static int smb5_parse_dt_currents(struct smb5 *chip, struct device_node *node)
 	rc = of_property_read_u32(node, "qcom,chg-term-current-ma",
 			&chip->dt.term_current_thresh_hi_ma);
 
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	chip->dt.term_current_lo_ma_default = chip->dt.term_current_thresh_lo_ma;
+	chip->dt.term_current_hi_ma_default = chip->dt.term_current_thresh_hi_ma;
+
+	rc = of_property_read_u32(node, "oem,chg-term-base-current-ma-wchg",
+			&chip->dt.term_current_lo_ma_wchg);
+	if (rc < 0) {
+		pr_err("oem,chg-term-base-current-ma-wchg can't get.\n");
+		chip->dt.term_current_lo_ma_wchg = chip->dt.term_current_lo_ma_default;
+	}
+
+	rc = of_property_read_u32(node, "oem,chg-term-current-ma-wchg",
+			&chip->dt.term_current_hi_ma_wchg);
+	if (rc < 0) {
+		pr_err("oem,chg-term-current-ma-wchg can't get.\n");
+		chip->dt.term_current_hi_ma_wchg = chip->dt.term_current_hi_ma_default;
+	}
+
+	chg->oem_wls_epp_icl_ua = DCIN_ICL_MAX_UA;
+	rc = of_property_read_u32(node, "oem,wls-epp-current-max-ua",
+			&tmp);
+	if (!rc && tmp < DCIN_ICL_MAX_UA)
+		chg->oem_wls_epp_icl_ua = tmp;
+#endif
+
 	chg->wls_icl_ua = DCIN_ICL_MAX_UA;
 	rc = of_property_read_u32(node, "qcom,wls-current-max-ua",
 			&tmp);
 	if (!rc && tmp < DCIN_ICL_MAX_UA)
 		chg->wls_icl_ua = tmp;
+
+	chg->oem_dcin_icl_ua = DCIN_ICL_MAX_UA;
+	rc = of_property_read_u32(node, "oem,dcin-current-max-ua",
+			&tmp);
+	if (!rc && tmp < DCIN_ICL_MAX_UA)
+		chg->oem_dcin_icl_ua = tmp;
 
 	return 0;
 }
@@ -698,11 +800,26 @@ static int smb5_parse_dt_currents(struct smb5 *chip, struct device_node *node)
 static int smb5_parse_dt_voltages(struct smb5 *chip, struct device_node *node)
 {
 	int rc = 0;
+#ifndef QUALCOMM_ORIGINAL_FEATURE
+	struct smb_charger *chg = &chip->chg;
+#endif
 
 	rc = of_property_read_u32(node,
 				"qcom,fv-max-uv", &chip->dt.batt_profile_fv_uv);
+#ifdef QUALCOMM_ORIGINAL_FEATURE
 	if (rc < 0)
 		chip->dt.batt_profile_fv_uv = -EINVAL;
+#else
+	if (rc < 0){
+		chip->dt.batt_profile_fv_uv = -EINVAL;
+		chg->oem_fv_max_uv = OEM_FV_MAX_UV;
+		pr_err("Read err FV_MAX_UV\n");
+	}
+	else{
+		chg->oem_fv_max_uv = chip->dt.batt_profile_fv_uv;
+		pr_err("Read success FV_MAX_UV\n");
+	}
+#endif
 
 	rc = of_property_read_u32(node, "qcom,chg-inhibit-threshold-mv",
 				&chip->dt.chg_inhibit_thr_mv);
@@ -763,6 +880,19 @@ static int smb5_parse_sdam(struct smb5 *chip, struct device_node *node)
 	return 0;
 }
 
+static int smb5_parse_dock(struct smb5 *chip, struct device_node *node)
+{
+	struct smb_charger *chg = &chip->chg;
+
+	chg->oem_desktop_chg_det_n = of_get_named_gpio(node, "desktop_chg_det_n", 0);
+	if (chg->oem_desktop_chg_det_n < 0) {
+		pr_err("oem_desktop_chg_det_n can't get.\n");
+		//return -EINVAL;
+	}
+
+	return 0;
+}
+
 static int smb5_parse_dt(struct smb5 *chip)
 {
 	struct smb_charger *chg = &chip->chg;
@@ -791,6 +921,10 @@ static int smb5_parse_dt(struct smb5 *chip)
 		return rc;
 
 	rc = smb5_parse_sdam(chip, node);
+	if (rc < 0)
+		return rc;
+
+	rc = smb5_parse_dock(chip, node);
 	if (rc < 0)
 		return rc;
 
@@ -839,6 +973,18 @@ static enum power_supply_property smb5_usb_props[] = {
 	POWER_SUPPLY_PROP_SCOPE,
 	POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT,
 	POWER_SUPPLY_PROP_POWER_NOW,
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+//	POWER_SUPPLY_PROP_OEM_TYPEC_MODE,
+//	POWER_SUPPLY_PROP_OEM_TYPEC_CC_ORIENTATION,
+//	POWER_SUPPLY_PROP_OEM_PD_ACTIVE,
+	POWER_SUPPLY_PROP_OEM_HW_CURRENT_MAX,
+	POWER_SUPPLY_PROP_OEM_REAL_TYPE,
+//	POWER_SUPPLY_PROP_OEM_PD_VOLTAGE_MAX,
+	POWER_SUPPLY_PROP_VOLTAGE_VPH,
+	POWER_SUPPLY_PROP_OEM_RECHARGE_VOL,
+	POWER_SUPPLY_PROP_HEALTH,
+	POWER_SUPPLY_PROP_OEM_DOCK,
+#endif
 };
 
 static int smb5_usb_get_prop(struct power_supply *psy,
@@ -851,7 +997,7 @@ static int smb5_usb_get_prop(struct power_supply *psy,
 
 	val->intval = 0;
 
-	switch (psp) {
+	switch ((int) psp) {
 	case POWER_SUPPLY_PROP_PRESENT:
 		rc = smblib_get_prop_usb_present(chg, val);
 		break;
@@ -891,6 +1037,52 @@ static int smb5_usb_get_prop(struct power_supply *psy,
 		else
 			rc = -ENODATA;
 		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_OEM_REAL_TYPE:
+		if (chg->real_charger_type == QTI_POWER_SUPPLY_TYPE_USB_HVDCP) {
+			val->intval = POWER_SUPPLY_TYPE_USB_HVDCP;
+		} else if (chg->real_charger_type == QTI_POWER_SUPPLY_TYPE_USB_HVDCP_3) {
+			val->intval = POWER_SUPPLY_TYPE_USB_HVDCP_3;
+		} else if (chg->real_charger_type == QTI_POWER_SUPPLY_TYPE_USB_HVDCP_3P5) {
+			val->intval = POWER_SUPPLY_TYPE_USB_HVDCP_3P5;
+		} else {
+			val->intval = chg->real_charger_type;
+		}
+		break;
+#endif
+	case POWER_SUPPLY_PROP_OEM_TYPEC_MODE:
+		rc = smblib_get_usb_prop_typec_mode(chg, &val->intval);
+		break;
+	case POWER_SUPPLY_PROP_OEM_TYPEC_CC_ORIENTATION:
+		rc = smblib_get_prop_typec_cc_orientation(chg, &val->intval);
+		break;
+	case POWER_SUPPLY_PROP_OEM_PD_ACTIVE:
+		val->intval = chg->pd_active;
+		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_OEM_HW_CURRENT_MAX:
+		rc = smblib_get_charge_current(chg, &val->intval);
+		break;
+#endif
+	case POWER_SUPPLY_PROP_OEM_PD_VOLTAGE_MAX:
+		val->intval = chg->voltage_max_uv;
+		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_VOLTAGE_VPH:
+		rc = smblib_get_prop_vph_voltage_now(chg, &val->intval);
+		break;
+	case POWER_SUPPLY_PROP_OEM_RECHARGE_VOL:
+		val->intval = chg->oem_recharge_vol;
+		break;
+#endif
+	case POWER_SUPPLY_PROP_HEALTH:
+		val->intval = POWER_SUPPLY_HEALTH_GOOD;
+		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_OEM_DOCK:
+		val->intval = chg->oem_dock_status;
+		break;
+#endif
 	default:
 		pr_err("get prop %d is not supported in usb\n", psp);
 		rc = -EINVAL;
@@ -920,6 +1112,21 @@ static int smb5_usb_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_POWER_NOW:
 			chg->qc3p5_detected_mw = val->intval;
 		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_OEM_RECHARGE_VOL:
+		chg->oem_recharge_vol = val->intval;
+		if (chg->oem_recharge_vol > 0) {
+			u32 temp = VBAT_TO_VRAW_ADC(chg->oem_recharge_vol);
+
+			temp = ((temp & 0xFF00) >> 8) | ((temp & 0xFF) << 8);
+			rc = smblib_batch_write(chg,
+					CHGR_ADC_RECHARGE_THRESHOLD_MSB_REG, (u8 *)&temp, 2);
+			if (rc < 0) {
+				pr_err("Couldn't configure ADC_RECHARGE_THRESHOLD REG rc=%d\n", rc);
+			}
+		}
+		break;
+#endif
 	default:
 		pr_err("Set prop %d is not supported in usb psy\n",
 				psp);
@@ -936,6 +1143,9 @@ static int smb5_usb_prop_is_writeable(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
 	case POWER_SUPPLY_PROP_POWER_NOW:
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_OEM_RECHARGE_VOL:
+#endif
 		return 1;
 	default:
 		break;
@@ -1083,6 +1293,13 @@ static enum power_supply_property smb5_dc_props[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
 	POWER_SUPPLY_PROP_CURRENT_MAX,
 	POWER_SUPPLY_PROP_VOLTAGE_MAX,
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	POWER_SUPPLY_PROP_OEM_REAL_TYPE,
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	POWER_SUPPLY_PROP_WCHG_INHIBIT_EN,
+	POWER_SUPPLY_PROP_WCHG_DUMMY,
+#endif
+#endif
 };
 
 static int smb5_dc_get_prop(struct power_supply *psy,
@@ -1092,6 +1309,11 @@ static int smb5_dc_get_prop(struct power_supply *psy,
 	struct smb5 *chip = power_supply_get_drvdata(psy);
 	struct smb_charger *chg = &chip->chg;
 	int rc = 0;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	static int oem_dc_present = 0;
+#endif
+#endif
 
 	switch (psp) {
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
@@ -1100,9 +1322,24 @@ static int smb5_dc_get_prop(struct power_supply *psy,
 		break;
 	case POWER_SUPPLY_PROP_PRESENT:
 		rc = smblib_get_prop_dc_present(chg, val);
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+		if (oem_chg_get_property_on_wchg(chg, POWER_SUPPLY_PROP_PRESENT) == OEM_WCHG_DET) {
+			val->intval = 0;
+		}
+		oem_dc_present = val->intval;
+#endif
+#endif
 		break;
 	case POWER_SUPPLY_PROP_ONLINE:
 		rc = smblib_get_prop_dc_online(chg, val);
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+		if (oem_chg_get_property_on_wchg(chg, POWER_SUPPLY_PROP_ONLINE) == OEM_WCHG_DET) {
+			val->intval = 0;
+		}
+#endif
+#endif
 		break;
 	case POWER_SUPPLY_PROP_VOLTAGE_NOW:
 		rc = smblib_get_prop_dc_voltage_now(chg, val);
@@ -1113,6 +1350,27 @@ static int smb5_dc_get_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_VOLTAGE_MAX:
 		rc = smblib_get_prop_dc_voltage_max(chg, val);
 		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_OEM_REAL_TYPE:
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+		if (oem_dc_present) {
+			val->intval = POWER_SUPPLY_TYPE_DC;
+		} else {
+			val->intval = POWER_SUPPLY_TYPE_UNKNOWN;
+		}
+#else
+		val->intval = POWER_SUPPLY_TYPE_WIRELESS;
+#endif
+		break;
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	case POWER_SUPPLY_PROP_WCHG_INHIBIT_EN:
+		val->intval = chg->oem_wchg_inhibit;
+		break;
+	case POWER_SUPPLY_PROP_WCHG_DUMMY:
+		val->intval = chg->oem_wchg_dummy;
+		break;
+#endif
+#endif
 	default:
 		return -EINVAL;
 	}
@@ -1138,6 +1396,23 @@ static int smb5_dc_set_prop(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
 		rc = smblib_set_prop_dc_current_max(chg, val);
 		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	case POWER_SUPPLY_PROP_OEM_REAL_TYPE:
+		chg->oem_dc_real_type = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_WCHG_INHIBIT_EN:
+		if (chg->oem_wchg_inhibit != val->intval) {
+			rc = oem_smblib_charge_inhibit_en(chg, !!val->intval);
+		}
+		break;
+	case POWER_SUPPLY_PROP_WCHG_DUMMY:
+		chg->oem_wchg_dummy = val->intval;
+		if(!chg->oem_wchg_dummy)
+			power_supply_changed(chg->batt_psy);
+		break;
+#endif
+#endif
 	default:
 		return -EINVAL;
 	}
@@ -1151,6 +1426,13 @@ static int smb5_dc_prop_is_writeable(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
 	case POWER_SUPPLY_PROP_CURRENT_MAX:
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	case POWER_SUPPLY_PROP_OEM_REAL_TYPE:
+	case POWER_SUPPLY_PROP_WCHG_INHIBIT_EN:
+	case POWER_SUPPLY_PROP_WCHG_DUMMY:
+#endif
+#endif
 		return 1;
 	default:
 		break;
@@ -1161,7 +1443,11 @@ static int smb5_dc_prop_is_writeable(struct power_supply *psy,
 
 static const struct power_supply_desc dc_psy_desc = {
 	.name = "dc",
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	.type = POWER_SUPPLY_TYPE_DC,
+#else
 	.type = POWER_SUPPLY_TYPE_MAINS,
+#endif
 	.properties = smb5_dc_props,
 	.num_properties = ARRAY_SIZE(smb5_dc_props),
 	.get_property = smb5_dc_get_prop,
@@ -1212,6 +1498,27 @@ static enum power_supply_property smb5_batt_props[] = {
 	POWER_SUPPLY_PROP_CHARGE_FULL,
 	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
 	POWER_SUPPLY_PROP_TIME_TO_FULL_NOW,
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	POWER_SUPPLY_PROP_SET_SHIP_MODE,
+	POWER_SUPPLY_PROP_OEM_INPUT_SUSPEND,
+	POWER_SUPPLY_PROP_OEM_BATTFET_SUSPEND,
+	POWER_SUPPLY_PROP_OEM_BATT_CHG_ENABLED,
+	POWER_SUPPLY_PROP_OEM_AUTO_ON_ENABLE,
+	POWER_SUPPLY_PROP_OEM_AUTO_ON_DETECT,
+	POWER_SUPPLY_PROP_OEM_CHGPAD_DETECT,
+	POWER_SUPPLY_PROP_OEM_LOWBATT_BOOT,
+	POWER_SUPPLY_PROP_OEM_CHARGING_LOG,
+	POWER_SUPPLY_PROP_OEM_OFFCHG_STATUS,
+	POWER_SUPPLY_PROP_CHARGER_STATUS,
+	POWER_SUPPLY_PROP_LW_LOW_STATUS,
+	POWER_SUPPLY_PROP_OEM_DUALROLE_DISABLED,
+#ifdef CONFIG_OEM_HKADC
+	POWER_SUPPLY_PROP_USB_TEMP_LEVEL,
+#endif
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	POWER_SUPPLY_PROP_ITERM_LIMIT_ENABLE,
+#endif
+#endif
 };
 
 #define DEBUG_ACCESSORY_TEMP_DECIDEGC	250
@@ -1225,6 +1532,16 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 	switch (psp) {
 	case POWER_SUPPLY_PROP_STATUS:
 		rc = smblib_get_prop_batt_status(chg, pval);
+		oem_smblib_status_change_detect(chg, pval->intval);
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+		rc = oem_smbchg_wchg_dummy_status(chg, pval);
+#endif
+#endif
+		if (chg->oem_chg_log & OEM_CHGLOG_SLOW_CHARGER_BIT &&
+				!(chg->oem_chg_log & OEM_CHGLOG_WIRELESS_CHG_BIT)) {
+			pval->intval = POWER_SUPPLY_STATUS_NOT_CHARGING;
+		}
 		break;
 	case POWER_SUPPLY_PROP_HEALTH:
 		rc = smblib_get_prop_batt_health(chg, pval);
@@ -1302,6 +1619,62 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 		rc = smblib_get_prop_from_bms(chg,
 				SMB5_QG_TIME_TO_FULL_NOW, &pval->intval);
 		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_SET_SHIP_MODE:
+		/* Not in ship mode as long as device is active */
+		pval->intval = 0;
+		break;
+	case POWER_SUPPLY_PROP_OEM_INPUT_SUSPEND:
+		pval->intval = (get_client_vote(chg->usb_icl_votable, OEM_CMD_VOTER) == 0);
+		break;
+	case POWER_SUPPLY_PROP_OEM_BATTFET_SUSPEND:
+		pval->intval = get_client_vote(chg->chg_disable_votable, OEM_CMD_VOTER);
+		break;
+	case POWER_SUPPLY_PROP_OEM_BATT_CHG_ENABLED:
+		pval->intval = !(get_client_vote(chg->chg_disable_votable, OEM_BATT_CHG_EN_VOTER));
+		break;
+	case POWER_SUPPLY_PROP_OEM_AUTO_ON_ENABLE:
+		pval->intval = chg->oem_auto_on_enable;
+		break;
+	case POWER_SUPPLY_PROP_OEM_AUTO_ON_DETECT:
+		pval->intval = chg->oem_auto_on_detect;
+		break;
+	case POWER_SUPPLY_PROP_OEM_CHGPAD_DETECT:
+		pval->intval = chg->oem_chgpad_detect;
+		break;
+	case POWER_SUPPLY_PROP_OEM_LOWBATT_BOOT:
+		pval->intval = chg->oem_lowbatt_boot;
+		break;
+	case POWER_SUPPLY_PROP_OEM_CHARGING_LOG:
+		pval->intval = chg->oem_chg_log;
+		if (chg->oem_chg_log & OEM_CHGLOG_WIRELESS_CHG_BIT) {
+			pval->intval &= (OEM_CHGLOG_WIRELESS_CHG_BIT | OEM_CHGLOG_WARM_STOP_BIT | OEM_CHGLOG_COOL_STOP_BIT);
+		}
+		break;
+	case POWER_SUPPLY_PROP_OEM_OFFCHG_STATUS:
+		pval->intval = chg->oem_offchg_status;
+		break;
+	case POWER_SUPPLY_PROP_CHARGER_STATUS:
+		rc = oem_check_charger_status(chg);
+		pval->intval = chg->oem_charger_status;
+		break;
+	case POWER_SUPPLY_PROP_LW_LOW_STATUS:
+		pval->intval = chg->lw_low_status;
+		break;
+	case POWER_SUPPLY_PROP_OEM_DUALROLE_DISABLED:
+		pval->intval = chg->oem_dual_role_disabled;
+		break;
+#ifdef CONFIG_OEM_HKADC
+	case POWER_SUPPLY_PROP_USB_TEMP_LEVEL:
+		pval->intval = chg->oem_usb_temp_level;
+		break;
+#endif
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	case POWER_SUPPLY_PROP_ITERM_LIMIT_ENABLE:
+		pval->intval = chg->oem_iterm_limit_enable;
+		break;
+#endif
+#endif
 	default:
 		pr_err("batt power supply prop %d not supported\n", psp);
 		return -EINVAL;
@@ -1315,12 +1688,33 @@ static int smb5_batt_get_prop(struct power_supply *psy,
 	return 0;
 }
 
+static int g_no_charge_control_limit = 0;
+static int g_auto_on_enable = 0;
+#ifndef MODULE
+static int __init setup_param_no_charge_control_limit(char *buf)
+{
+	g_no_charge_control_limit = 1;
+	return 0;
+}
+early_param("no_charge_control_limit", setup_param_no_charge_control_limit);
+
+static int __init setup_param_auto_on_enable(char *buf)
+{
+	g_auto_on_enable = 1;
+	return 0;
+}
+early_param("auto_on_enable", setup_param_auto_on_enable);
+#endif /* MODULE */
+
 static int smb5_batt_set_prop(struct power_supply *psy,
 		enum power_supply_property prop,
 		const union power_supply_propval *val)
 {
 	int rc = 0;
 	struct smb_charger *chg = power_supply_get_drvdata(psy);
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	static int last_offchg_status = 0;
+#endif
 
 	switch (prop) {
 	case POWER_SUPPLY_PROP_STATUS:
@@ -1330,7 +1724,11 @@ static int smb5_batt_set_prop(struct power_supply *psy,
 		rc = smblib_set_prop_input_suspend(chg, val);
 		break;
 	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
+		if (g_no_charge_control_limit) {
+			break;
+		}
 		rc = smblib_set_prop_system_temp_level(chg, val);
+		rc = oem_smblib_chglog_temp_update(chg);
 		break;
 	case POWER_SUPPLY_PROP_CAPACITY:
 		rc = smblib_set_prop_batt_capacity(chg, val);
@@ -1343,6 +1741,74 @@ static int smb5_batt_set_prop(struct power_supply *psy,
 		chg->batt_profile_fcc_ua = val->intval;
 		vote(chg->fcc_votable, BATT_PROFILE_VOTER, true, val->intval);
 		break;
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_SET_SHIP_MODE:
+		/* Not in ship mode as long as the device is active */
+		if (!val->intval)
+			break;
+		if (chg->pl.psy)
+			power_supply_set_property(chg->pl.psy,
+				POWER_SUPPLY_PROP_SET_SHIP_MODE, val);
+		rc = smblib_set_prop_ship_mode(chg, val->intval);
+		break;
+	case POWER_SUPPLY_PROP_OEM_INPUT_SUSPEND:
+		vote(chg->usb_icl_votable, OEM_CMD_VOTER, val->intval, 0);
+		break;
+	case POWER_SUPPLY_PROP_OEM_BATTFET_SUSPEND:
+		vote(chg->chg_disable_votable, OEM_CMD_VOTER, val->intval, 0);
+		break;
+	case POWER_SUPPLY_PROP_OEM_BATT_CHG_ENABLED:
+		vote(chg->chg_disable_votable, OEM_BATT_CHG_EN_VOTER, !val->intval, 0);
+		break;
+	case POWER_SUPPLY_PROP_OEM_AUTO_ON_ENABLE:
+		chg->oem_auto_on_enable = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_OEM_LOWBATT_BOOT:
+		chg->oem_lowbatt_boot = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_OEM_CHARGING_LOG:
+		chg->oem_chg_log = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_OEM_OFFCHG_STATUS:
+		chg->oem_offchg_status = val->intval;
+		if (last_offchg_status != chg->oem_offchg_status) {
+			last_offchg_status = chg->oem_offchg_status;
+			if (chg->oem_offchg_status && chg->real_charger_type == POWER_SUPPLY_TYPE_USB) {
+				vote(chg->usb_icl_votable, USB_PSY_VOTER, true, SDP_CURRENT_UA);
+				rc = smblib_set_icl_current(chg, OEM_OFFCHG_SDP_CURRENT);
+			}
+		}
+		break;
+	case POWER_SUPPLY_PROP_CHARGER_STATUS:
+		chg->oem_charger_status = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_LW_LOW_STATUS:
+		if (val->intval && chg->lw_low_status != val->intval) {
+			rc = oem_low_band_limit_enable(chg);
+		}
+		chg->lw_low_status = val->intval;
+		break;
+	case POWER_SUPPLY_PROP_OEM_DUALROLE_DISABLED:
+		if (chg->oem_dual_role_disabled != val->intval) {
+			chg->oem_dual_role_disabled = val->intval;
+			rc = oem_dual_role_disabled(chg);
+		}
+		break;
+#ifdef CONFIG_OEM_HKADC
+	case POWER_SUPPLY_PROP_USB_TEMP_LEVEL:
+		chg->oem_usb_temp_level = val->intval;
+		rc = oem_smblib_charger_output_en(chg);
+		break;
+#endif
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	case POWER_SUPPLY_PROP_ITERM_LIMIT_ENABLE:
+		if (chg->oem_iterm_limit_enable != val->intval) {
+			chg->oem_iterm_limit_enable = val->intval;
+			rc = smb5_configure_iterm_thresholds(the_chip);
+		}
+		break;
+#endif
+#endif
 	default:
 		rc = -EINVAL;
 	}
@@ -1357,6 +1823,26 @@ static int smb5_batt_prop_is_writeable(struct power_supply *psy,
 	case POWER_SUPPLY_PROP_STATUS:
 	case POWER_SUPPLY_PROP_INPUT_CURRENT_LIMIT:
 	case POWER_SUPPLY_PROP_CAPACITY:
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	case POWER_SUPPLY_PROP_SET_SHIP_MODE:
+	case POWER_SUPPLY_PROP_CHARGE_CONTROL_LIMIT:
+	case POWER_SUPPLY_PROP_OEM_INPUT_SUSPEND:
+	case POWER_SUPPLY_PROP_OEM_BATTFET_SUSPEND:
+	case POWER_SUPPLY_PROP_OEM_BATT_CHG_ENABLED:
+	case POWER_SUPPLY_PROP_OEM_AUTO_ON_ENABLE:
+	case POWER_SUPPLY_PROP_OEM_LOWBATT_BOOT:
+	case POWER_SUPPLY_PROP_OEM_CHARGING_LOG:
+	case POWER_SUPPLY_PROP_OEM_OFFCHG_STATUS:
+	case POWER_SUPPLY_PROP_CHARGER_STATUS:
+	case POWER_SUPPLY_PROP_LW_LOW_STATUS:
+	case POWER_SUPPLY_PROP_OEM_DUALROLE_DISABLED:
+#ifdef CONFIG_OEM_HKADC
+	case POWER_SUPPLY_PROP_USB_TEMP_LEVEL:
+#endif
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	case POWER_SUPPLY_PROP_ITERM_LIMIT_ENABLE:
+#endif
+#endif
 		return 1;
 	default:
 		break;
@@ -1743,6 +2229,16 @@ static int smb5_configure_iterm_thresholds(struct smb5 *chip)
 {
 	int rc = 0;
 	struct smb_charger *chg = &chip->chg;
+
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	if (chg->oem_iterm_limit_enable) {
+		chip->dt.term_current_thresh_hi_ma = chip->dt.term_current_hi_ma_wchg;
+		chip->dt.term_current_thresh_lo_ma = chip->dt.term_current_lo_ma_wchg;
+	} else {
+		chip->dt.term_current_thresh_hi_ma = chip->dt.term_current_hi_ma_default;
+		chip->dt.term_current_thresh_lo_ma = chip->dt.term_current_lo_ma_default;
+	}
+#endif
 
 	switch (chip->dt.term_current_src) {
 	case ITERM_SRC_ADC:
@@ -2256,7 +2752,7 @@ static int smb5_init_hw(struct smb5 *chip)
 	}
 
 	rc = smblib_write(chg, CHGR_FAST_CHARGE_SAFETY_TIMER_CFG_REG,
-					FAST_CHARGE_SAFETY_TIMER_768_MIN);
+					FAST_CHARGE_SAFETY_TIMER_1536_MIN);
 	if (rc < 0) {
 		dev_err(chg->dev, "Couldn't set CHGR_FAST_CHARGE_SAFETY_TIMER_CFG_REG rc=%d\n",
 			rc);
@@ -2353,6 +2849,7 @@ static int smb5_determine_initial_status(struct smb5 *chip)
 	if (chg->iio_chan_list_qg)
 		smblib_config_charger_on_debug_battery(chg);
 
+	smb5_usbin_ov_irq_handler(0, &irq_data);
 	smb5_usb_plugin_irq_handler(0, &irq_data);
 	smb5_dc_plugin_irq_handler(0, &irq_data);
 	smb5_typec_attach_detach_irq_handler(0, &irq_data);
@@ -2480,6 +2977,7 @@ static struct smb_irq_info smb5_irqs[] = {
 	[USBIN_OV_IRQ] = {
 		.name		= "usbin-ov",
 		.handler	= smb5_usbin_ov_irq_handler,
+		.wake		= true,
 	},
 	[USBIN_PLUGIN_IRQ] = {
 		.name		= "usbin-plugin",
@@ -2629,6 +3127,12 @@ static struct smb_irq_info smb5_irqs[] = {
 	[SDAM_STS_IRQ] = {
 		.name		= "sdam-sts",
 		.handler	= smb5_sdam_sts_change_irq_handler,
+	},
+	/* DOCK */
+	[DESKTOP_CHG_DET_IRQ] = {
+		.name		= "desktop_chg_det",
+		.handler	= oem_desktop_chg_det_irq_handler,
+		.wake		= true,
 	},
 };
 
@@ -3011,6 +3515,16 @@ int smb5_extcon_init(struct smb_charger *chg)
 	return rc;
 }
 
+static ssize_t oem_dock_show(struct device *dev, struct device_attribute *attr, char *buf)
+{
+	struct smb5 *chip = dev_get_drvdata(dev);
+	struct smb_charger *chg = &chip->chg;
+
+	return sprintf(buf, "%d\n", chg->oem_dock_status);
+}
+
+static DEVICE_ATTR_RO(oem_dock);
+
 static int smb5_probe(struct platform_device *pdev)
 {
 	struct smb5 *chip;
@@ -3049,6 +3563,7 @@ static int smb5_probe(struct platform_device *pdev)
 	chg->connector_health = -EINVAL;
 	chg->otg_present = false;
 	chg->main_fcc_max = -EINVAL;
+	chg->oem_auto_on_enable = g_auto_on_enable;
 	mutex_init(&chg->adc_lock);
 
 	chg->regmap = dev_get_regmap(chg->dev->parent, NULL);
@@ -3079,6 +3594,10 @@ static int smb5_probe(struct platform_device *pdev)
 				smblib_lpd_recheck_timer);
 	else
 		return -EPROBE_DEFER;
+
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	the_chip = chip;
+#endif
 
 	/* set driver data before resources request it */
 	platform_set_drvdata(pdev, chip);
@@ -3197,7 +3716,15 @@ static int smb5_probe(struct platform_device *pdev)
 		goto free_irq;
 	}
 
+	rc = device_create_file(chg->dev, &dev_attr_oem_dock);
+	if (rc < 0) {
+		pr_err("Couldn't create device attr rc=%d\n", rc);
+		goto free_irq;
+	}
+
 	device_init_wakeup(chg->dev, true);
+
+	rc = oem_get_rtc_time(&chg->oem_probe_time);
 
 	pr_info("QPNP SMB5 probed successfully\n");
 

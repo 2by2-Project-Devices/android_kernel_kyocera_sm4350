@@ -139,7 +139,7 @@
 
 #define INVALID_TUNING_PHASE	-1
 #define sdhci_is_valid_gpio_wakeup_int(_h) ((_h)->sdiowakeup_irq >= 0)
-#define SDHCI_MSM_MIN_CLOCK	400000
+#define SDHCI_MSM_MIN_CLOCK	384000
 #define CORE_FREQ_100MHZ	(100 * 1000 * 1000)
 #define TCXO_FREQ		19200000
 

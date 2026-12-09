@@ -2,6 +2,10 @@
 /*
  * Copyright (c) 2014-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2020 KYOCERA Corporation
+ */
 
 #define pr_fmt(fmt) "subsys-pil-tz: %s(): " fmt, __func__
 
@@ -30,6 +34,10 @@
 #include <linux/soc/qcom/smem_state.h>
 
 #include "peripheral-loader.h"
+
+#ifdef CONFIG_ANDROID_KCJLOG
+#include <linux/kcjlog.h>
+#endif
 
 #define PIL_TZ_AVG_BW  0
 #define PIL_TZ_PEAK_BW UINT_MAX
@@ -146,6 +154,7 @@ enum pas_id {
 static struct icc_path *scm_perf_client;
 static int scm_pas_bw_count;
 static DEFINE_MUTEX(scm_pas_bw_mutex);
+extern int is_secure_boot_err;
 static int is_inited;
 
 static void subsys_disable_all_irqs(struct pil_tz_data *d);
@@ -608,6 +617,9 @@ static int pil_init_image_trusted(struct pil_desc *pil,
 
 	scm_ret = qcom_scm_pas_init_image(d->pas_id, metadata, size);
 
+	if (scm_ret != 0)
+		is_secure_boot_err = 1;
+
 	scm_pas_disable_bw();
 	return scm_ret;
 }
@@ -651,6 +663,9 @@ static int pil_auth_and_reset(struct pil_desc *pil)
 
 	scm_ret = qcom_scm_pas_auth_and_reset(d->pas_id);
 
+	if (scm_ret != 0)
+		is_secure_boot_err = 1;
+
 	pfn_start = pil->priv->region_start >> PAGE_SHIFT;
 	if (pfn_valid(pfn_start) && !scm_ret) {
 		pfn_end = (PAGE_ALIGN(pil->priv->region_start +
@@ -658,7 +673,6 @@ static int pil_auth_and_reset(struct pil_desc *pil)
 		for (pfn = pfn_start; pfn < pfn_end; pfn++)
 			set_page_private(pfn_to_page(pfn), SECURE_PAGE_MAGIC);
 	}
-
 	scm_pas_disable_bw();
 	if (rc)
 		goto err_reset;
@@ -919,9 +933,22 @@ static irqreturn_t subsys_err_fatal_intr_handler (int irq, void *drv_data)
 							d->subsys_desc.name);
 		return IRQ_HANDLED;
 	}
+
 #ifdef CONFIG_QGKI_MSM_BOOT_TIME_MARKER
 	if (!strcmp(d->subsys_desc.name, "modem"))
 		update_marker("M - Modem crash");
+#endif
+
+#ifdef CONFIG_ANDROID_KCJLOG
+	if (strcmp(d->subsys_desc.name, "modem") == 0){
+		set_smem_kcjlog(SYSTEM_MODEM, KIND_FATAL);
+	}else if (strcmp(d->subsys_desc.name, "adsp") == 0) {
+		set_smem_kcjlog(SYSTEM_ADSP, KIND_FATAL);
+	}else if (strcmp(d->subsys_desc.name, "wcnss") == 0) {
+		set_smem_kcjlog(SYSTEM_PRONTO, KIND_FATAL);
+	}else{
+		set_smem_kcjlog(SYSTEM_UNKNOWN, KIND_FATAL);
+	}
 #endif
 	subsys_set_crash_status(d->subsys, CRASH_STATUS_ERR_FATAL);
 	log_failure_reason(d);
@@ -941,6 +968,18 @@ static irqreturn_t subsys_wdog_bite_irq_handler(int irq, void *drv_data)
 	if (d->subsys_desc.system_debug)
 		panic("%s: System ramdump requested. Triggering device restart!\n",
 							__func__);
+
+#ifdef CONFIG_ANDROID_KCJLOG
+	if (strcmp(d->subsys_desc.name, "modem") == 0){
+		set_smem_kcjlog(SYSTEM_MODEM, KIND_WDOG_HW);
+	}else if (strcmp(d->subsys_desc.name, "adsp") == 0) {
+		set_smem_kcjlog(SYSTEM_ADSP, KIND_WDOG_HW);
+	}else if (strcmp(d->subsys_desc.name, "wcnss") == 0) {
+		set_smem_kcjlog(SYSTEM_PRONTO, KIND_WDOG_HW);
+	}else{
+		set_smem_kcjlog(SYSTEM_UNKNOWN, KIND_WDOG_HW);
+	}
+#endif
 	subsys_set_crash_status(d->subsys, CRASH_STATUS_WDOG_BITE);
 	log_failure_reason(d);
 	subsystem_restart_dev(d->subsys);

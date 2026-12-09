@@ -9,7 +9,10 @@
  * Copyright (C) 2003-2004 David Brownell
  * Copyright (C) 2003 Agilent Technologies
  */
-
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 /* #define DEBUG */
 /* #define VERBOSE_DEBUG */
@@ -2088,6 +2091,21 @@ static void ffs_data_reset(struct ffs_data *ffs)
 	ffs->ms_os_descs_ext_prop_data_len = 0;
 }
 
+#if IS_BUILTIN(CONFIG_SWITCH)
+struct ffs_dev *ffs_get_mtp_dev(void) {
+	struct ffs_dev *tmp_dev = NULL;
+
+//	ffs_dev_lock();
+	tmp_dev = _ffs_find_dev("mtp");
+//	ffs_dev_unlock();
+
+	if (!tmp_dev) {
+		pr_err("%s: tmp_dev is Null.\n", __func__);
+	}
+
+	return tmp_dev;
+}
+#endif
 
 static int functionfs_bind(struct ffs_data *ffs, struct usb_composite_dev *cdev)
 {
@@ -4269,6 +4287,20 @@ static char *ffs_prepare_buffer(const char __user *buf, size_t len)
 
 	return data;
 }
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+int ffs_set_vendor_req(const char *buf) {
+	struct ffs_dev *dev = NULL;
+
+	dev = ffs_get_mtp_dev();
+
+	if (!dev)
+		return -EINVAL;
+
+	return sscanf(buf, "%2x%19s", (unsigned int*)dev->vendor_req,
+				&dev->vendor_req[1]);
+}
+#endif
 
 DECLARE_USB_FUNCTION_INIT(ffs, ffs_alloc_inst, ffs_alloc);
 MODULE_LICENSE("GPL");

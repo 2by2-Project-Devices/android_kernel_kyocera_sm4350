@@ -833,7 +833,7 @@ fail:
 
 	return ret;
 }
-
+#if 0
 static irqreturn_t adc_tm5_handler(int irq, void *data)
 {
 	struct adc_tm_chip *chip = data;
@@ -916,8 +916,13 @@ fail:
 			 * the appropriate trips.
 			 */
 			pr_debug("notifying of_thermal\n");
-			temp = therm_fwd_scale((int64_t)code,
-						ADC_HC_VDD_REF, chip->data);
+			if (strcmp(chip->sensor[i].tzd->type, "bat-therm-oem-usr") == 0) {
+				temp = batt_therm_fwd_scale((int64_t)code,
+							ADC_HC_VDD_REF, chip->data);
+			} else {
+				temp = therm_fwd_scale((int64_t)code,
+							ADC_HC_VDD_REF, chip->data);
+			}
 			of_thermal_handle_trip_temp(chip->dev,
 				chip->sensor[i].tzd, temp);
 		} else {
@@ -958,6 +963,7 @@ fail:
 	}
 	return IRQ_HANDLED;
 }
+#endif
 
 static int adc_tm5_register_interrupts(struct adc_tm_chip *chip)
 {
@@ -975,7 +981,7 @@ static int adc_tm5_register_interrupts(struct adc_tm_chip *chip)
 			"threshold");
 		return irq;
 	}
-
+#if 0
 	ret = devm_request_threaded_irq(&pdev->dev, irq, NULL,
 			adc_tm5_handler,
 			IRQF_TRIGGER_RISING | IRQF_ONESHOT,
@@ -987,6 +993,9 @@ static int adc_tm5_register_interrupts(struct adc_tm_chip *chip)
 	}
 
 	enable_irq_wake(irq);
+#else
+	ret = 0;
+#endif
 
 	return ret;
 }

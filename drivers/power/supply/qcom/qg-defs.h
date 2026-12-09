@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2018-2020 The Linux Foundation. All rights reserved.
@@ -47,5 +51,16 @@
 
 #define QG_SOC_FULL	10000
 #define BATT_SOC_32BIT	GENMASK(31, 0)
+
+#define CYCLE_COUNT_VOTER				"CYCLE_COUNT_VOTER"
+#define CONT_CHG_VOTER					"CONT_CHG_VOTER"
+#define BATT_CARE_VOTER					"BATT_CARE_VOTER"
+#define ONLINE_TIME_CHECK_CYCLE			600000	/* 10minutes */
+#define TIME_CHECK_CAPACITY				95
+
+#define FACT_PERCENT_HIGH_DEFAULT		65
+#define FACT_PERCENT_LOW_DEFAULT		60
+#define FACT_PERCENT_MAX				100
+#define FACT_PERCENT_MIN				0
 
 #endif /* __QG_DEFS_H__ */

@@ -3,6 +3,11 @@
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #define pr_fmt(fmt)	"flashv2: %s: " fmt, __func__
 
@@ -27,6 +32,9 @@
 #include <linux/iio/consumer.h>
 #include <linux/log2.h>
 #include "leds.h"
+//#ifdef KCLIGHT_CUST
+#include <uapi/linux/kclight_uapi.h>
+//#include "kyocera/kc_leds_drv.h"
 
 #define	FLASH_LED_REG_LED_STATUS1(base)		(base + 0x08)
 
@@ -1574,6 +1582,9 @@ static int qpnp_flash_led_switch_set(struct flash_switch_data *snode, bool on)
 	struct qpnp_flash_led *led = dev_get_drvdata(&snode->pdev->dev);
 	int rc, i, addr_offset;
 	u8 val, mask;
+#ifdef KCLIGHT_CUST
+	u8 ires_mask = 0;
+#endif /* KCLIGHT_CUST */
 
 	if (snode->enabled == on) {
 		pr_debug("Switch node is already %s!\n",
@@ -1597,6 +1608,20 @@ static int qpnp_flash_led_switch_set(struct flash_switch_data *snode, bool on)
 	}
 
 	val = 0;
+#ifdef KCLIGHT_CUST
+	for (i = 0; i < led->num_fnodes; i++) {
+		if (led->fnode[i].led_on &&
+				snode->led_mask & BIT(led->fnode[i].id)) {
+			val |= led->fnode[i].ires_idx << (led->fnode[i].id * 2);
+			ires_mask |= 0x03 << (led->fnode[i].id * 2);
+		}
+	}
+
+	pr_info("[KCLIGHT]%s ires_mask=%x\n", __func__, ires_mask);
+
+	rc = qpnp_flash_led_masked_write(led, FLASH_LED_REG_IRES(led->base),
+						ires_mask, val);
+#else /* KCLIGHT_CUST */
 	for (i = 0; i < led->num_fnodes; i++)
 		if (led->fnode[i].led_on &&
 				snode->led_mask & BIT(led->fnode[i].id))
@@ -1604,6 +1629,8 @@ static int qpnp_flash_led_switch_set(struct flash_switch_data *snode, bool on)
 
 	rc = qpnp_flash_led_masked_write(led, FLASH_LED_REG_IRES(led->base),
 						FLASH_LED_CURRENT_MASK, val);
+#endif /* KCLIGHT_CUST */
+
 	if (rc < 0)
 		return rc;
 

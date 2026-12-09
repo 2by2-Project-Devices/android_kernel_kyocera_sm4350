@@ -45,6 +45,8 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/trace_msm_low_power.h>
 
+#include <linux/pinctrl/pinctrl.h>
+
 #define SCLK_HZ (32768)
 #define PSCI_POWER_STATE(reset) (reset << 30)
 #define PSCI_AFFINITY_LEVEL(lvl) ((lvl & 0x3) << 24)
@@ -1081,6 +1083,9 @@ static int cluster_select(struct lpm_cluster *cluster, bool from_idle,
 	return best_level;
 }
 
+static unsigned g_debug_suspend = 0;
+module_param_named(debug_suspend, g_debug_suspend, uint, 0644);
+
 static int cluster_configure(struct lpm_cluster *cluster, int idx,
 		bool from_idle, int predicted)
 {
@@ -1119,6 +1124,8 @@ static int cluster_configure(struct lpm_cluster *cluster, int idx,
 		if (!from_idle) {
 			clock_debug_print_enabled();
 			regulator_debug_print_enabled();
+			if( g_debug_suspend )
+				msm_gpio_dbg_print();
 		}
 
 		cpu = get_next_online_cpu(from_idle);

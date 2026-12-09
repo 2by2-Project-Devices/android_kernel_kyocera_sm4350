@@ -2,6 +2,11 @@
 #
 # Touchscreen driver configuration
 #
+# 
+# This software is contributed or developed by KYOCERA Corporation.
+# (C) 2020 KYOCERA Corporation
+# (C) 2022 KYOCERA Corporation
+# 
 menuconfig INPUT_TOUCHSCREEN
 	bool "Touchscreens"
 	help
@@ -1331,6 +1336,8 @@ config TOUCHSCREEN_SYNAPTICS_DSX
 
 source "drivers/input/touchscreen/synaptics_dsx/Kconfig"
 
-source "drivers/input/touchscreen/nt36xxx/Kconfig"
+#source "drivers/input/touchscreen/nt36xxx/Kconfig"
+
+source "drivers/input/touchscreen/kyocera/Kconfig"
 
 endif

@@ -2,6 +2,13 @@
 /*
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2018 KYOCERA Corporation
+ * (C) 2020 KYOCERA Corporation
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2023 KYOCERA Corporation
+ */
 
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -44,6 +51,9 @@
 #include <linux/usb/dwc3-msm.h>
 #include <linux/usb/role.h>
 #include <linux/usb/redriver.h>
+#if IS_BUILTIN(CONFIG_SWITCH)
+#include <linux/switch.h>
+#endif
 #include <linux/dma-iommu.h>
 #ifdef CONFIG_QGKI_MSM_BOOT_TIME_MARKER
 #include <soc/qcom/boot_stats.h>
@@ -54,7 +64,7 @@
 #include "debug.h"
 #include "xhci.h"
 
-#define SDP_CONNECTION_CHECK_TIME 10000 /* in ms */
+#define SDP_CONNECTION_CHECK_TIME 3000 /* in ms */
 
 /* time out to wait for USB cable status notification (in ms)*/
 #define SM_INIT_TIMEOUT 30000
@@ -68,6 +78,12 @@
 /* XHCI registers */
 #define USB3_HCSPARAMS1		(0x4)
 #define USB3_PORTSC		(0x420)
+
+#if IS_BUILTIN(CONFIG_SWITCH)
+#define KC_VENDOR_ONLINE_NAME  "usb_cable"
+
+static struct switch_dev sdev;
+#endif
 
 /**
  *  USB QSCRATCH Hardware registers
@@ -288,6 +304,16 @@ static const char *const state_names[] = {
 	[DRD_STATE_HOST] = "host",
 };
 
+static int g_full_speed_fact = 0;
+#ifndef MODULE
+static int __init dwc3_setup_full_speed_fact(char *buf)
+{
+	g_full_speed_fact = 1;
+	return 0;
+}
+early_param("full_speed_fact", dwc3_setup_full_speed_fact);
+#endif /* MODULE */
+
 static const char *dwc3_drd_state_string(enum dwc3_drd_state state)
 {
 	if (state < 0 || state >= ARRAY_SIZE(state_names))
@@ -468,9 +494,12 @@ struct dwc3_msm {
 	struct usb_irq		wakeup_irq[USB_MAX_IRQ];
 	struct work_struct	resume_work;
 	struct work_struct	restart_usb_work;
+	struct work_struct	disable_host_work;
+
 	bool			in_restart;
 	struct workqueue_struct *dwc3_wq;
 	struct workqueue_struct *sm_usb_wq;
+	struct workqueue_struct *host_wq;
 	struct delayed_work	sm_work;
 	unsigned long		inputs;
 	unsigned int		max_power;
@@ -548,6 +577,20 @@ struct dwc3_msm {
 #define USB_SSPHY_1P8_VOL_MIN		1800000 /* uV */
 #define USB_SSPHY_1P8_VOL_MAX		1800000 /* uV */
 #define USB_SSPHY_1P8_HPM_LOAD		23000	/* uA */
+
+static bool vbus_detect_timer = true;
+
+static bool disable_host_mode = false;
+//static bool disable_host_mode = true;
+
+static bool typec_req_host;
+
+module_param(disable_host_mode, bool, S_IRUGO | S_IWUSR);
+MODULE_PARM_DESC(disable_host_mode, "To stop HOST mode detection");
+
+static bool usbhost_first_nortification = false;
+module_param(usbhost_first_nortification, bool, S_IRUGO | S_IWUSR);
+MODULE_PARM_DESC(usbhost_first_nortification, "To stop HOST mode detection");
 
 static void dwc3_pwr_event_handler(struct dwc3_msm *mdwc);
 static int dwc3_msm_gadget_vbus_draw(struct dwc3_msm *mdwc, unsigned int mA);
@@ -2278,6 +2321,8 @@ EXPORT_SYMBOL(msm_ep_set_endless);
 
 static void dwc3_resume_work(struct work_struct *w);
 
+static void do_disable_host_work(struct work_struct *w);
+
 static void dwc3_restart_usb_work(struct work_struct *w)
 {
 	struct dwc3_msm *mdwc = container_of(w, struct dwc3_msm,
@@ -3709,12 +3754,12 @@ static void dwc3_resume_work(struct work_struct *w)
 {
 	struct dwc3_msm *mdwc = container_of(w, struct dwc3_msm, resume_work);
 	struct dwc3 *dwc = platform_get_drvdata(mdwc->dwc3);
-	union extcon_property_value val;
+//	union extcon_property_value val;
 	unsigned int extcon_id;
 	struct extcon_dev *edev = NULL;
 	const char *edev_name;
 	char *eud_str;
-	int ret = 0;
+//	int ret = 0;
 
 	dev_dbg(mdwc->dev, "%s: dwc3 resume work\n", __func__);
 	dbg_log_string("resume_work: ext_idx:%d\n", mdwc->ext_idx);
@@ -3735,15 +3780,22 @@ static void dwc3_resume_work(struct work_struct *w)
 			goto skip_update;
 	}
 
-	dwc->maximum_speed = dwc->max_hw_supp_speed;
+	if (g_full_speed_fact == 0) {
+		dwc->maximum_speed = dwc->max_hw_supp_speed;
+	}
 
+#if 0
 	if (edev && extcon_get_state(edev, extcon_id)) {
 		ret = extcon_get_property(edev, extcon_id,
 				EXTCON_PROP_USB_SS, &val);
 
-		if (!ret && val.intval == 0)
-			dwc->maximum_speed = USB_SPEED_HIGH;
+		if (!ret && val.intval == 0) {
+			if (g_full_speed_fact == 0) {
+				dwc->maximum_speed = USB_SPEED_HIGH;
+			}
+		}
 	}
+#endif
 
 	if (dwc->maximum_speed >= USB_SPEED_SUPER)
 		dwc3_set_ssphy_orientation_flag(mdwc);
@@ -4061,6 +4113,8 @@ static void check_for_sdp_connection(struct work_struct *w)
 
 	if (!mdwc->vbus_active)
 		return;
+
+	vbus_detect_timer = false;
 
 	/* floating D+/D- lines detected */
 	if (dwc->gadget.state < USB_STATE_DEFAULT &&
@@ -5146,6 +5200,15 @@ static int dwc3_msm_probe(struct platform_device *pdev)
 	device_create_file(&pdev->dev, &dev_attr_bus_vote);
 	device_create_file(&pdev->dev, &dev_attr_usb_data_enabled);
 
+	mdwc->host_wq = alloc_ordered_workqueue("host_wq", 0);
+	if (!mdwc->host_wq) {
+		pr_err("%s: Unable to create workqueue host_wq\n", __func__);
+		return -ENOMEM;
+	}
+
+	INIT_WORK(&mdwc->disable_host_work, do_disable_host_work);
+	queue_work(mdwc->host_wq, &mdwc->disable_host_work);
+
 	return 0;
 
 put_dwc3:
@@ -5159,6 +5222,7 @@ put_dwc3:
 err:
 	destroy_workqueue(mdwc->sm_usb_wq);
 	destroy_workqueue(mdwc->dwc3_wq);
+	destroy_workqueue(mdwc->host_wq);
 	return ret;
 }
 
@@ -5251,7 +5315,7 @@ static int dwc3_msm_remove(struct platform_device *pdev)
 
 	destroy_workqueue(mdwc->sm_usb_wq);
 	destroy_workqueue(mdwc->dwc3_wq);
-
+	destroy_workqueue(mdwc->host_wq);
 	return 0;
 }
 
@@ -5440,6 +5504,7 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 		}
 
 		mdwc->in_host_mode = true;
+
 		if (!dwc->dis_u3_susphy_quirk) {
 			dwc3_msm_write_reg_field(mdwc->base, DWC3_GUSB3PIPECTL(0),
 					DWC3_GUSB3PIPECTL_SUSPHY, 1);
@@ -5448,6 +5513,9 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 						DWC3_GUSB3PIPECTL_SUSPHY, 1);
 			}
 		}
+#if IS_BUILTIN(CONFIG_SWITCH)
+		switch_set_state(&sdev, 0x02);
+#endif
 
 		/* Reduce the U3 exit handshake timer from 8us to approximately
 		 * 300ns to avoid lfps handshake interoperability issues
@@ -5532,6 +5600,10 @@ static int dwc3_otg_start_host(struct dwc3_msm *mdwc, int on)
 			}
 		}
 		mdwc->in_host_mode = false;
+#if IS_BUILTIN(CONFIG_SWITCH)
+		switch_set_state(&sdev, 0x00);
+#endif
+		 vbus_detect_timer = true;
 
 		/* wait for LPM, to ensure h/w is reset after stop_host */
 		set_bit(WAIT_FOR_LPM, &mdwc->inputs);
@@ -5720,10 +5792,14 @@ static int dwc3_msm_gadget_vbus_draw(struct dwc3_msm *mdwc, unsigned int mA)
 		if (mA == 2)
 			return 0;
 
-		if (!mA)
-			pval.intval = -ETIMEDOUT;
-		else
+		if ( mA > 100 && vbus_detect_timer ) {
+			dev_info(mdwc->dev, "Avail curr from USB = %u\n", mA);
+			/* Set max current limit in uA */
 			pval.intval = 1000 * mA;
+		} else {
+			pr_debug("Floating Cable Detected return ETIMEDOUT");
+			pval.intval = -ETIMEDOUT;
+		}
 		goto set_prop;
 	}
 
@@ -5793,6 +5869,11 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 	/* Check OTG state */
 	switch (mdwc->drd_state) {
 	case DRD_STATE_UNDEFINED:
+#if IS_BUILTIN(CONFIG_SWITCH)
+		sdev.name = KC_VENDOR_ONLINE_NAME;
+		ret = switch_dev_register(&sdev);
+#endif
+
 		if (mdwc->dpdm_nb.notifier_call) {
 			regulator_unregister_notifier(mdwc->dpdm_reg,
 					&mdwc->dpdm_nb);
@@ -5835,6 +5916,9 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 				queue_delayed_work(mdwc->dwc3_wq,
 						&mdwc->sdp_check,
 				msecs_to_jiffies(SDP_CONNECTION_CHECK_TIME));
+#if IS_BUILTIN(CONFIG_SWITCH)
+				switch_set_state(&sdev, 0x01);
+#endif
 			/*
 			 * Increment pm usage count upon cable connect. Count
 			 * is decremented in DRD_STATE_PERIPHERAL state on
@@ -5848,6 +5932,9 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			work = true;
 		} else {
 			dwc3_msm_gadget_vbus_draw(mdwc, 0);
+#if IS_BUILTIN(CONFIG_SWITCH)
+			switch_set_state(&sdev, 0x00);
+#endif
 			dev_dbg(mdwc->dev, "Cable disconnected\n");
 		}
 		break;
@@ -5915,35 +6002,48 @@ static void dwc3_otg_sm_work(struct work_struct *w)
 			mdwc->vbus_retry_count = 0;
 			work = true;
 		} else {
-			mdwc->drd_state = DRD_STATE_HOST;
+			if(disable_host_mode) {
+				dev_info(mdwc->dev, "skip USB host mode %s\n", __func__);
+				break;
+			}
+			typec_req_host = true;
 
-			ret = dwc3_otg_start_host(mdwc, 1);
-			if ((ret == -EPROBE_DEFER) &&
-						mdwc->vbus_retry_count < 3) {
-				/*
-				 * Get regulator failed as regulator driver is
-				 * not up yet. Will try to start host after 1sec
-				 */
-				mdwc->drd_state = DRD_STATE_HOST_IDLE;
-				dev_dbg(mdwc->dev, "Unable to get vbus regulator. Retrying...\n");
-				delay = VBUS_REG_CHECK_DELAY;
-				work = true;
-				mdwc->vbus_retry_count++;
-			} else if (ret) {
-				dev_err(mdwc->dev, "unable to start host\n");
-				mdwc->drd_state = DRD_STATE_HOST_IDLE;
-				goto ret;
+			if (usbhost_first_nortification == true) {
+				dev_info(mdwc->dev, "start USB host mode %s\n", __func__);
+				mdwc->drd_state = DRD_STATE_HOST;
+				ret = dwc3_otg_start_host(mdwc, 1);
+				if ((ret == -EPROBE_DEFER) &&
+							mdwc->vbus_retry_count < 3) {
+					/*
+					 * Get regulator failed as regulator driver is
+					 * not up yet. Will try to start host after 1sec
+					 */
+					mdwc->drd_state = DRD_STATE_HOST_IDLE;
+					dev_dbg(mdwc->dev, "Unable to get vbus regulator. Retrying...\n");
+					delay = VBUS_REG_CHECK_DELAY;
+					work = true;
+					mdwc->vbus_retry_count++;
+				} else if (ret) {
+					dev_err(mdwc->dev, "unable to start host\n");
+					mdwc->drd_state = DRD_STATE_HOST_IDLE;
+					goto ret;
+				}
 			}
 		}
 		break;
 
 	case DRD_STATE_HOST:
 		if (test_bit(ID, &mdwc->inputs)) {
-			dev_dbg(mdwc->dev, "id\n");
-			dwc3_otg_start_host(mdwc, 0);
-			mdwc->drd_state = DRD_STATE_IDLE;
-			mdwc->vbus_retry_count = 0;
-			work = true;
+			typec_req_host = false;
+
+			if (usbhost_first_nortification == true) {
+				dev_info(mdwc->dev, "stop USB host mode %s\n", __func__);
+				dev_dbg(mdwc->dev, "id\n");
+				dwc3_otg_start_host(mdwc, 0);
+				mdwc->drd_state = DRD_STATE_IDLE;
+				mdwc->vbus_retry_count = 0;
+				work = true;
+			}
 		} else {
 			dev_dbg(mdwc->dev, "still in a_host state. Resuming root hub.\n");
 			dbg_event(0xFF, "XHCIResume", 0);
@@ -6188,6 +6288,28 @@ static struct platform_driver dwc3_msm_driver = {
 MODULE_LICENSE("GPL v2");
 MODULE_DESCRIPTION("DesignWare USB3 MSM Glue Layer");
 MODULE_SOFTDEP("pre: phy-generic phy-msm-snps-hs phy-msm-ssusb-qmp eud");
+
+static void do_disable_host_work(struct work_struct *w)
+{
+	struct dwc3_msm *mdwc = container_of(w, struct dwc3_msm, disable_host_work);
+	int i = 0;
+
+	while(i < 600) {
+		if (usbhost_first_nortification) {
+			break;
+		}
+		msleep(100);
+		i++;
+	}
+	dev_info(mdwc->dev, "count = %d %s\n", i, __func__);
+	usbhost_first_nortification = true;
+
+	if (typec_req_host == true) {
+		/* kick in otg state machine */
+		dev_info(mdwc->dev, "kick in otg state machine %s\n", __func__);
+		queue_work(mdwc->dwc3_wq, &mdwc->resume_work);
+	}
+}
 
 static int dwc3_msm_init(void)
 {

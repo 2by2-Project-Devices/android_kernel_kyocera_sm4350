@@ -3,6 +3,10 @@
  * Copyright (c) 2012-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) Qualcomm Technologies, Inc. and/or its subsidiaries.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 /* Uncomment this block to log an error on every VERIFY failure */
 /*
@@ -56,6 +60,10 @@
 
 #define CREATE_TRACE_POINTS
 #include <trace/events/fastrpc.h>
+
+#ifdef CONFIG_ANDROID_KCJLOG
+#include <linux/kcjlog.h>
+#endif
 
 #define TZ_PIL_PROTECT_MEM_SUBSYS_ID 0x0C
 #define TZ_PIL_CLEAR_PROTECT_MEM_SUBSYS_ID 0x0D
@@ -6539,6 +6547,9 @@ static int fastrpc_restart_notifier_cb(struct notifier_block *nb,
 		pr_info("adsprpc: %s: %s subsystem is up\n",
 			__func__, gcinfo[cid].subsys);
 		ctx->issubsystemup = 1;
+#ifdef CONFIG_ANDROID_KCJLOG
+		subsys_stat_notify(gcinfo[cid].subsys);
+#endif
 	}
 	return NOTIFY_DONE;
 }

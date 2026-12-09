@@ -1,4 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
+# 
+# This software is contributed or developed by KYOCERA Corporation.
+# (C) 2021 KYOCERA Corporation
+# (C) 2022 KYOCERA Corporation
+# 
 config LEDS_GPIO_REGISTER
 	bool
 	help
@@ -895,6 +900,27 @@ config LEDS_QPNP_VIBRATOR_LDO
 	  This option enables device driver support for the vibrator-ldo
 	  peripheral found on Qualcomm Technologies, Inc. QPNP PMICs.
 	  The vibrator-ldo peripheral is capable of driving ERM vibrators.
+
+#KCLIGHT_CUST +
+config LEDS_KC_LED_GPIO
+	tristate "GPIO LED support for KC Platform. LED_GPIO"
+	depends on LEDS_CLASS && OF
+	default m
+	help
+	  Say Y to enable the LED_GPIO driver for KC Platform.
+	  This supports the LED device GPIO.
+
+config LEDS_KC_MAXIM
+	tristate "Maxim LED support for KC Platform."
+	depends on LEDS_CLASS
+	default m
+
+config LEDS_KC_KTD2687
+	tristate "LED support for KC_KINETIC"
+	depends on LEDS_CLASS
+	default m
+
+#KCLIGHT_CUST -
 
 comment "LED Triggers"
 source "drivers/leds/trigger/Kconfig"

@@ -2,6 +2,11 @@
 /*
  * Copyright (c) 2018-2019, 2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/bitops.h>
 #include <linux/device.h>
@@ -18,6 +23,15 @@
 #include <linux/pwm.h>
 #include <linux/regmap.h>
 #include <linux/types.h>
+
+//#ifdef KCLIGHT_CUST
+#include <uapi/linux/kclight_uapi.h>
+//#include "kyocera/kc_leds_drv.h"
+#include <linux/slab.h>
+#include <linux/fs.h>
+#include <linux/uaccess.h>
+#include <linux/miscdevice.h>
+//#endif
 
 #define TRILED_REG_TYPE			0x04
 #define TRILED_REG_SUBTYPE		0x05
@@ -75,6 +89,569 @@ struct qpnp_tri_led_chip {
 	u8			subtype;
 	u8			bitmap;
 };
+#ifdef KCLIGHT_CUST
+#define TRICOLOR_DEBUG			0
+
+#if TRICOLOR_DEBUG
+#define TRICOLOR_DEBUG_LOG( msg, ... ) \
+pr_err("[TRICOLOR][%s][D](%d): " msg "\n", __func__, __LINE__, ## __VA_ARGS__)
+#else
+#define TRICOLOR_DEBUG_LOG( msg, ... ) \
+pr_debug("[TRICOLOR][%s][D](%d): " msg "\n", __func__, __LINE__, ## __VA_ARGS__)
+#endif
+
+#define LED_NUM 3
+
+enum led_colors {
+	RED,
+	GREEN,
+	BLUE,
+	CYAN,
+	MAGENTA,
+	YELLOW,
+	WHITE,
+	COLOR_MAX
+};
+
+struct kc_rgb_info{
+	char* 	name;
+	int		point;
+	struct led_classdev *dev_class;
+};
+
+struct kc_led_info {
+	struct led_classdev cdev;
+	struct mutex		request_lock;
+	//struct work_struct 	work;
+	struct miscdevice	mdev;
+	uint32_t    		mode;
+	uint32_t    		on_time;
+	uint32_t    		off_time;
+	uint32_t    		off_color;
+	int    	         	rgb_current[COLOR_MAX][LED_NUM];
+	bool				blue_support;
+	int					org_if_enable;
+	int					led_disable; /* 0: disable 1:enable */
+	bool				lpg_en;
+};
+
+static uint32_t kled_onoff_time = 0;
+static int kled_brightness_req = 0;
+
+static char color_dt_prop_name[COLOR_MAX][16] = {
+	"kc,rled-current",
+	"kc,gled-current",
+	"kc,bled-current",
+	"kc,cled-current",
+	"kc,mled-current",
+	"kc,yled-current",
+	"kc,wled-current"
+};
+
+#define LEDLIGHT_BLINK_NUM		4
+typedef struct _t_ledlight_ioctl {
+	uint32_t data[LEDLIGHT_BLINK_NUM];
+}T_LEDLIGHT_IOCTL;
+
+#define LEDLIGHT			'L'
+#define LEDLIGHT_SET_BLINK		_IOW(LEDLIGHT, 0, T_LEDLIGHT_IOCTL)
+
+#define LEDLIGHT_DIS		'D'
+#define LEDLIGHT_SET_LED_DIS	_IOW(LEDLIGHT_DIS, 0, T_LEDLIGHT_IOCTL)
+
+#define TRICOLOR_RGB_COLOR_RED			0x00FF0000
+#define TRICOLOR_RGB_COLOR_GREEN		0x0000FF00
+#define TRICOLOR_RGB_COLOR_BLUE			0x000000FF
+
+#define TRICOLOR_RGB_MAX_BRIGHT_VAL      (0xFFFFFFFFu)
+#define TRICOLOR_RGB_GET_R(color)        (((color) & 0x00FF0000u) >> 16)
+#define TRICOLOR_RGB_GET_G(color)        (((color) & 0x0000FF00u) >> 8 )
+#define TRICOLOR_RGB_GET_B(color)        (((color) & 0x000000FFu) >> 0 )
+#define TRICOLOR_RGB_MASK                (0x00FFFFFFu)
+#define TRICOLOR_RGB_OFF                 (0x00000000u)
+
+#define TRICOLOR_FORCE_CTRL_MASK		0xFF000000
+
+
+static struct kc_rgb_info kc_rgb_data[LED_NUM];
+static struct kc_led_info *kc_leds_data;
+
+static int led_force_off_enable = 0;
+
+static int qpnp_tri_led_set_brightness(struct led_classdev *led_cdev,
+		enum led_brightness brightness);
+static int qpnp_tri_led_set_blink(struct led_classdev *led_cdev,
+		unsigned long *on_ms, unsigned long *off_ms);
+
+void kc_leds_qti_led_info_get(int num , struct led_classdev *data)
+{
+	int i;
+
+	TRICOLOR_DEBUG_LOG("[KCLIGHT]%s num=%d",__func__, num);
+
+	for(i = 0 ; i < LED_NUM ; i++)
+	{
+		TRICOLOR_DEBUG_LOG("[KCLIGHT]%s i=%d kcrgb_name=%s dataname=%s", __func__, i, kc_rgb_data[i].name, data->name);
+
+		if(strcmp(kc_rgb_data[i].name , data->name) == 0)
+		{
+			TRICOLOR_DEBUG_LOG("[KCLIGHT]%s comp ok", __func__);
+			kc_rgb_data[i].dev_class = data;
+			kc_rgb_data[i].point = num;
+		}
+	}
+}
+
+static void kc_leds_get_rgb_current(int brightness, int *red, int *green, int *blue)
+{
+	int *rgb_current = NULL;
+	int new_brightnes = 0;
+
+	brightness &= 0x00FFFFFF;
+	TRICOLOR_DEBUG_LOG("%s brightness=%x",__func__, brightness);
+
+	if ((brightness&0x00FF0000) != 0) {
+		new_brightnes |= (0xFF << 16);
+	}
+	if ((brightness&0x0000FF00) != 0) {
+		new_brightnes |= (0xFF << 8);
+	}
+	if ((brightness&0x000000FF) != 0) {
+		new_brightnes |= 0xFF;
+	}
+
+	TRICOLOR_DEBUG_LOG("%s new_brightnes=%x",__func__, new_brightnes);
+
+	switch (new_brightnes) {
+	case 0x00FF0000: /* RED */
+		rgb_current = kc_leds_data->rgb_current[RED];
+		break;
+	case 0x0000FF00: /* GREEN */
+		rgb_current = kc_leds_data->rgb_current[GREEN];
+		break;
+	case 0x000000FF: /* BLUE */
+		rgb_current = kc_leds_data->rgb_current[BLUE];
+		break;
+	case 0x0000FFFF: /* CYAN */
+		rgb_current = kc_leds_data->rgb_current[CYAN];
+		break;
+	case 0x00FF00FF: /* MAGENTA */
+		rgb_current = kc_leds_data->rgb_current[MAGENTA];
+		break;
+	case 0x00FFFF00: /* YELLOW */
+		rgb_current = kc_leds_data->rgb_current[YELLOW];
+		break;
+	case 0x00FFFFFF: /* WHITE */
+		rgb_current = kc_leds_data->rgb_current[WHITE];
+		break;
+	default:
+		pr_err("[KCLIHGHT] %s: error", __func__);
+		break;
+	}
+
+	if (rgb_current) {
+		*red   = rgb_current[0];
+		*green = rgb_current[1];
+		*blue  = rgb_current[2];
+	} else {
+		*red   = 0;
+		*green = 0;
+		*blue  = 0;
+	}
+
+	TRICOLOR_DEBUG_LOG("%s red=%d green=%d blue=%d",__func__, *red , *green , *blue );
+}
+
+static int _kc_leds_rgb_set(int brightness)
+{
+	int red,green,blue;
+
+	unsigned long on_timer = kc_leds_data->on_time;
+	unsigned long off_timer = kc_leds_data->off_time;
+
+	TRICOLOR_DEBUG_LOG("[KCLIGHT]%s brightness=%d point[0]=%d", __func__, brightness, kc_rgb_data[0].point);
+	kled_brightness_req = brightness;
+
+	if(kc_rgb_data[0].point == -1 || kc_rgb_data == NULL || brightness < 0)
+	{
+		TRICOLOR_DEBUG_LOG("%s RGB INFO ERROR\n",__func__);
+		return -1;
+	}
+	
+	red 	= (brightness & 0x00FF0000) >> 16;
+	green 	= (brightness & 0x0000FF00) >> 8;
+	blue 	= (brightness & 0x000000FF);
+	
+	TRICOLOR_DEBUG_LOG("%s color = %x red = %x green = %x blue = %x",__func__, brightness , red , green , blue );
+
+	kc_leds_get_rgb_current(brightness, &red, &green, &blue);
+
+	if(kc_leds_data->blue_support == false && green == 0 && blue > 0)
+		green = blue;
+
+	if(kc_leds_data->off_time == 0)
+	{
+		qpnp_tri_led_set_brightness(kc_rgb_data[0].dev_class , red );
+		qpnp_tri_led_set_brightness(kc_rgb_data[1].dev_class , green );
+
+		if(kc_leds_data->blue_support == true && kc_rgb_data[2].point != -1)
+		{
+			qpnp_tri_led_set_brightness(kc_rgb_data[2].dev_class , blue );
+		}
+	}
+	else
+	{
+		qpnp_tri_led_set_brightness(kc_rgb_data[0].dev_class , 0 );
+		qpnp_tri_led_set_brightness(kc_rgb_data[1].dev_class , 0 );
+
+		if(kc_leds_data->blue_support == true && kc_rgb_data[2].point != -1)
+		{
+			qpnp_tri_led_set_brightness(kc_rgb_data[2].dev_class , 0 );
+		}
+
+		if(red)
+		{
+			qpnp_tri_led_set_blink(kc_rgb_data[0].dev_class,&on_timer,&off_timer);
+		}
+		if(green)
+		{
+			qpnp_tri_led_set_blink(kc_rgb_data[1].dev_class,&on_timer,&off_timer);
+		}
+
+		if(kc_leds_data->blue_support == true && kc_rgb_data[2].point != -1)
+		{
+			if(blue)
+			{
+				qpnp_tri_led_set_blink(kc_rgb_data[2].dev_class,&on_timer,&off_timer);
+			}
+		}
+	}
+
+	return 0;
+}
+
+static void kc_leds_rgb_set(struct led_classdev *led_cdev,
+			   enum led_brightness level)
+{
+	int brightness = level;
+	int force_flag;
+
+	TRICOLOR_DEBUG_LOG("%s level = %x",__func__, level );
+
+	mutex_unlock(&kc_leds_data->request_lock);
+
+	force_flag = (brightness & TRICOLOR_FORCE_CTRL_MASK);
+	brightness = (brightness & TRICOLOR_RGB_MASK);
+
+	pr_notice("[KCLIGHT] %s: level=%x brightness=%x force_flag=%x led_disable=%d\n",
+			__func__, level, brightness, force_flag, kc_leds_data->led_disable);
+
+	if ((kc_leds_data->led_disable) && !force_flag) {
+		pr_notice("[KCLIGHT]%s led_disable %x\n", __func__, level);
+	} else {
+		_kc_leds_rgb_set(brightness);
+	}
+
+	mutex_unlock(&kc_leds_data->request_lock);
+}
+
+static int kc_leds_flash_current_set(int color, int *led_current)
+{
+	TRICOLOR_DEBUG_LOG("%s: + RGB color=%d current=%d %d %dSET.",
+			__func__, color, *led_current, *(led_current+1), *(led_current+2));
+
+	kc_leds_data->rgb_current[color][RED]   = *led_current;
+	kc_leds_data->rgb_current[color][GREEN] = *(led_current+1);
+	kc_leds_data->rgb_current[color][BLUE]  = *(led_current+2);
+
+	TRICOLOR_DEBUG_LOG("%s: - RGB color=%d current=%d %d %dSET.",
+			__func__,
+			color,
+			kc_leds_data->rgb_current[color][RED],
+			kc_leds_data->rgb_current[color][GREEN],
+			kc_leds_data->rgb_current[color][BLUE]);
+
+	return 0;
+}
+
+static ssize_t led_org_if_enable_store(struct device *dev,
+	struct device_attribute *attr,
+	const char *buf, size_t count)
+{
+	u32 enable;
+	int ret;
+
+	ret = kstrtou32(buf, 10, &enable);
+	if (ret)
+		return ret;
+
+	if (enable) {
+		kc_leds_data->org_if_enable = 1;
+	} else {
+		kc_leds_data->org_if_enable = 0;
+	}
+
+	return count;
+}
+
+static ssize_t led_org_if_enable_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", kc_leds_data->org_if_enable);
+}
+
+static ssize_t led_rgb_store(struct device *dev,
+	struct device_attribute *attr,
+	const char *buf, size_t count)
+{
+	u32 color_info;
+	int ret;
+
+	ret = kstrtou32(buf, 10, &color_info);
+	
+	if (ret)
+		return ret;
+	
+	_kc_leds_rgb_set(color_info);
+
+	return count;
+}
+
+static ssize_t led_force_off_store(struct device *dev,
+	struct device_attribute *attr,
+	const char *buf, size_t count)
+{
+	u32 enable;
+	int ret;
+
+	ret = kstrtou32(buf, 10, &enable);
+	if (ret)
+		return ret;
+
+	if (enable) {
+		led_force_off_enable = 1;
+	} else {
+		led_force_off_enable = 0;
+	}
+
+	return count;
+}
+
+static ssize_t led_force_off_show(struct device *dev,
+		struct device_attribute *attr, char *buf)
+{
+	return snprintf(buf, PAGE_SIZE, "%d\n", led_force_off_enable);
+}
+
+static DEVICE_ATTR(rgb, 0664, NULL, led_rgb_store);
+static DEVICE_ATTR(force_off, 0664, led_force_off_show, led_force_off_store);
+static DEVICE_ATTR(org_if_enable, 0664, led_org_if_enable_show, led_org_if_enable_store);
+
+static struct attribute *led_rgb_attrs[] = {
+	&dev_attr_rgb.attr,
+	&dev_attr_force_off.attr,
+	&dev_attr_org_if_enable.attr,
+	NULL
+};
+
+static const struct attribute_group led_rgb_attr_group = {
+	.attrs = led_rgb_attrs,
+};
+
+static long kclights_leds_ioctl(struct file *filp, unsigned int cmd, unsigned long arg)
+{
+	void __user *argp = (void __user *)arg;
+	int32_t ret = -1;
+	T_LEDLIGHT_IOCTL		st_ioctl;
+	
+    switch (cmd) {
+    case LEDLIGHT_SET_BLINK:
+        TRICOLOR_DEBUG_LOG("%s(): LEDLIGHT_SET_BLINK",__func__);
+        ret = copy_from_user(&st_ioctl,
+                    argp,
+                    sizeof(T_LEDLIGHT_IOCTL));
+        if (ret) {
+            TRICOLOR_DEBUG_LOG("%s(): Error leds_ioctl(cmd = LEDLIGHT_SET_BLINK)", __func__);
+            return -EFAULT;
+        }
+
+		mutex_lock(&kc_leds_data->request_lock);
+        TRICOLOR_DEBUG_LOG("%s(): mutex_lock", __func__);
+
+		kc_leds_data->mode      = st_ioctl.data[0];
+		kc_leds_data->on_time   = st_ioctl.data[1];
+		kc_leds_data->off_time  = st_ioctl.data[2];
+		kc_leds_data->off_color = st_ioctl.data[3];
+
+		TRICOLOR_DEBUG_LOG("prep mode=[%d] on_time=[%d] off_time=[%d] off_color=[0x%08x]",
+			kc_leds_data->mode, kc_leds_data->on_time, kc_leds_data->off_time, kc_leds_data->off_color);
+
+        TRICOLOR_DEBUG_LOG("%s(): mutex_unlock", __func__);
+		mutex_unlock(&kc_leds_data->request_lock);
+        break;
+	case LEDLIGHT_SET_LED_DIS:
+        TRICOLOR_DEBUG_LOG("%s(): LEDLIGHT_SET_LED_DIS",__func__);
+        ret = copy_from_user(&st_ioctl,
+                    argp,
+                    sizeof(T_LEDLIGHT_IOCTL));
+
+		mutex_lock(&kc_leds_data->request_lock);
+        TRICOLOR_DEBUG_LOG("%s(): LEDLIGHT_SET_LED_DIS mutex_lock", __func__);
+		if (st_ioctl.data[0]) {
+			kc_leds_data->led_disable = 1;
+			_kc_leds_rgb_set(0);
+		} else {
+			kc_leds_data->led_disable = 0;
+		}
+		mutex_unlock(&kc_leds_data->request_lock);
+        TRICOLOR_DEBUG_LOG("%s(): LEDLIGHT_SET_LED_DIS mutex_unlock", __func__);
+		break;
+    default:
+        TRICOLOR_DEBUG_LOG("%s(): default", __func__);
+        return -ENOTTY;
+    }
+
+    return 0;
+}
+
+static struct file_operations kclights_leds_fops = {
+    .owner        = THIS_MODULE,
+	.open           = simple_open,
+    .unlocked_ioctl = kclights_leds_ioctl,
+    .compat_ioctl   = kclights_leds_ioctl,
+};
+
+static int kc_leds_probe(struct qpnp_tri_led_chip *chip)
+{
+	int rc;
+	int i;
+	struct qpnp_led_dev *led;
+	struct device *dev;
+	u32 cur_array[LED_NUM];
+	char *prop_name;
+
+	dev = chip->dev;
+
+	kc_leds_data = kzalloc(sizeof(struct kc_led_info), GFP_KERNEL);
+	
+	if(!kc_leds_data)
+		return -ENOMEM;
+
+	mutex_init(&kc_leds_data->request_lock);
+
+	dev_set_drvdata(dev, kc_leds_data);
+
+	kc_leds_data->cdev.name = "ledinfo";
+
+	kc_leds_data->cdev.brightness_set = kc_leds_rgb_set;
+	kc_leds_data->cdev.max_brightness = 0xFFFFFFFF;
+	
+	kc_leds_data->on_time = 0;
+	kc_leds_data->off_time = 0;
+	
+	kc_leds_data->mdev.minor = MISC_DYNAMIC_MINOR;
+	kc_leds_data->mdev.name = "leds-ledlight";
+	kc_leds_data->mdev.fops = &kclights_leds_fops;
+	rc =  misc_register(&kc_leds_data->mdev);
+		
+	kc_leds_data->lpg_en = of_property_read_bool(dev->of_node, "lpg_enabled");
+	TRICOLOR_DEBUG_LOG("%s lpg_en=%d", __func__, kc_leds_data->lpg_en);
+
+	kc_leds_data->blue_support = of_property_read_bool(dev->of_node, "blue_support");
+	TRICOLOR_DEBUG_LOG("%s blue_support=%d", __func__, kc_leds_data->blue_support);
+
+	if(kc_leds_data->blue_support == false)
+		TRICOLOR_DEBUG_LOG("%s BLUE NOT SUPPORT",__func__);
+
+	kc_leds_data->org_if_enable = 0;
+	kc_leds_data->led_disable = 0;
+
+	rc = led_classdev_register(dev, &kc_leds_data->cdev);
+	if(rc > 0) {
+		pr_err("[KCLIGHT]%s sysfs register error\n", __func__);
+		goto probe_error;
+	}
+
+	rc = 0;
+	rc += sysfs_create_group(&kc_leds_data->cdev.dev->kobj, &led_rgb_attr_group);
+
+	if(rc > 0)
+		goto probe_error;
+
+	for (i = 0; i < COLOR_MAX; i++) {
+		prop_name = color_dt_prop_name[i];
+		TRICOLOR_DEBUG_LOG("%s LED prop_name=%s",__func__, prop_name);
+
+		rc = of_property_read_u32_array(dev->of_node,
+				prop_name, cur_array, LED_NUM);
+		TRICOLOR_DEBUG_LOG("%s color=%d current=%d %d %d",
+				__func__, i, cur_array[0], cur_array[1], cur_array[2]);
+		if (rc) {
+			TRICOLOR_DEBUG_LOG("[KCLIGHT] %s: red current read error");
+			goto probe_error;
+		}
+		kc_leds_flash_current_set(i, cur_array);
+	}
+
+	memset(kc_rgb_data, 0, sizeof(kc_rgb_data));
+	kc_rgb_data[0].name = "red";
+	kc_rgb_data[0].point = -1;
+
+	kc_rgb_data[1].name = "green";
+	kc_rgb_data[1].point = -1;	
+
+	kc_rgb_data[2].name = "blue";
+	kc_rgb_data[2].point = -1;		
+
+	for (i = 0; i < chip->num_leds; i++) {
+		led = &chip->leds[i];
+		kc_leds_qti_led_info_get(i, &led->cdev);
+	}
+
+	TRICOLOR_DEBUG_LOG("%s(): [OUT]",__func__);
+
+	return 0;
+	
+probe_error:
+	led_classdev_unregister(&kc_leds_data->cdev);
+	TRICOLOR_DEBUG_LOG("%s PROBE ERROR",__func__);
+	return rc;
+
+}
+
+static int kc_test_qpnp_tri_led_set_brightness(struct led_classdev *led_cdev,
+		enum led_brightness brightness)
+{
+	int rc = 0;
+
+	pr_notice("[KCLIGHT]%s name=%s brightness=%x org_if_enable=%d\n",
+				__func__, led_cdev->name, brightness, kc_leds_data->org_if_enable);
+	if (kc_leds_data->org_if_enable) {
+		rc = qpnp_tri_led_set_brightness(led_cdev, brightness);
+	}
+
+	return rc;
+}
+
+static int kc_test_qpnp_tri_led_set_blink(struct led_classdev *led_cdev,
+		unsigned long *on_ms, unsigned long *off_ms)
+{
+	int rc = 0;
+
+	if (!led_cdev) {
+		return 0;
+	}
+	if (!on_ms) {
+		return 0;
+	}
+	if (!off_ms) {
+		return 0;
+	}
+
+	return rc;
+}
+
+#endif /* KCLIGHT_CUST */
 
 static int qpnp_tri_led_read(struct qpnp_tri_led_chip *chip, u16 addr, u8 *val)
 {
@@ -119,6 +696,30 @@ static int __tri_led_config_pwm(struct qpnp_led_dev *led,
 	pstate.duty_cycle = pwm->duty_ns;
 	pstate.output_type = led->led_setting.breath ?
 		PWM_OUTPUT_MODULATED : PWM_OUTPUT_FIXED;
+
+#ifdef KCLIGHT_CUST
+	if (kc_leds_data->lpg_en) {
+		pr_err("[KCLIGHT]%s:lpg_en kled_onoff_time=%d\n", __func__, kled_onoff_time);
+		if (kled_onoff_time >= 5000) {
+			pr_err("[KCLIGHT]%s: 5s or more\n", __func__);
+			pstate.polarity = 3;
+			kled_onoff_time = 0;
+		} else if (kled_onoff_time >= 2000) {
+			pr_err("[KCLIGHT]%s: 2s or more\n", __func__);
+			pstate.polarity = 2;
+			kled_onoff_time = 0;
+		} else if (kled_onoff_time >= 500) {
+			pr_err("[KCLIGHT]%s: 500ms or more\n", __func__);
+			pstate.polarity = 1;
+			kled_onoff_time = 0;
+		} else {
+			pr_err("[KCLIGHT]%s: Less than 500ms\n", __func__);
+			pstate.polarity = 0;
+			pr_err("[KCLIGHT]%s: duty_cycle=%x\n", __func__, pstate.duty_cycle);
+			kled_onoff_time = 0;
+		}
+	}
+#endif /* KCLIGHT_CUST */
 
 	rc = pwm_apply_state(led->pwm_dev, &pstate);
 
@@ -242,6 +843,15 @@ static int qpnp_tri_led_set(struct qpnp_led_dev *led)
 	led->pwm_setting.duty_ns = duty_ns;
 	led->pwm_setting.period_ns = period_ns;
 
+#ifdef KCLIGHT_CUST
+	if (kc_leds_data->lpg_en) {
+		if (led->led_setting.breath) {
+			kled_onoff_time = (u64)(led->led_setting.off_ms);
+			pr_err("[KCLIGHT]%s: kled_onoff_time=%x\n", __func__, kled_onoff_time);
+		}
+	}
+#endif /* KCLIGHT_CUST */
+
 	rc = __tri_led_set(led);
 	if (rc < 0) {
 		dev_err(led->chip->dev, "__tri_led_set %s failed, rc=%d\n",
@@ -338,6 +948,21 @@ static int qpnp_tri_led_set_blink(struct led_classdev *led_cdev,
 		led->led_setting.breath = false;
 	}
 
+#ifdef KCLIGHT_CUST
+	if (kc_leds_data->lpg_en) {
+		pr_err("[KCLIGHT]%s: lpg_en brightness=%x\n", __func__, kled_brightness_req);
+		if ((kled_brightness_req == (TRICOLOR_RGB_COLOR_RED|TRICOLOR_RGB_COLOR_GREEN))
+			&& (*on_ms && *off_ms)) {
+			pr_err("[KCLIGHT]%s: breath\n", __func__);
+			led->led_setting.on_ms = *on_ms;
+			led->led_setting.off_ms = *off_ms;
+			led->led_setting.blink = false;
+			led->led_setting.breath = true;
+			led->led_setting.brightness = LED_FULL;
+		}
+	}
+#endif /* KCLIGHT_CUST */
+
 	rc = qpnp_tri_led_set(led);
 	if (rc)
 		dev_err(led->chip->dev, "Set led failed for %s, rc=%d\n",
@@ -405,9 +1030,15 @@ static int qpnp_tri_led_register(struct qpnp_tri_led_chip *chip)
 		mutex_init(&led->lock);
 		led->cdev.name = led->label;
 		led->cdev.max_brightness = LED_FULL;
+#ifdef KCLIGHT_CUST
+		led->cdev.brightness_set_blocking = kc_test_qpnp_tri_led_set_brightness;
+		led->cdev.brightness_get = qpnp_tri_led_get_brightness;
+		led->cdev.blink_set = kc_test_qpnp_tri_led_set_blink;
+#else /* KCLIGHT_CUST */
 		led->cdev.brightness_set_blocking = qpnp_tri_led_set_brightness;
 		led->cdev.brightness_get = qpnp_tri_led_get_brightness;
 		led->cdev.blink_set = qpnp_tri_led_set_blink;
+#endif /* KCLIGHT_CUST */
 		led->cdev.default_trigger = led->default_trigger;
 		led->cdev.brightness = LED_OFF;
 
@@ -577,8 +1208,7 @@ static int qpnp_tri_led_probe(struct platform_device *pdev)
 
 	rc = qpnp_tri_led_parse_dt(chip);
 	if (rc < 0) {
-		if (rc != -EPROBE_DEFER)
-			dev_err(chip->dev, "Devicetree properties parsing failed, rc=%d\n",
+		dev_err(chip->dev, "Devicetree properties parsing failed, rc=%d\n",
 								rc);
 		return rc;
 	}
@@ -601,6 +1231,9 @@ static int qpnp_tri_led_probe(struct platform_device *pdev)
 
 	dev_dbg(chip->dev, "Tri-led module with subtype 0x%x is detected\n",
 					chip->subtype);
+
+	kc_leds_probe(chip);
+
 	return 0;
 destroy:
 	mutex_destroy(&chip->bus_lock);

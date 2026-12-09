@@ -2,6 +2,10 @@
 /*
  * Copyright (c) 2013-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -77,6 +81,9 @@ enum core_ldo_levels {
 
 /* USB3_DP_COM_TYPEC_STATUS */
 #define PORTSELECT_RAW		BIT(0)
+
+/* Debug Flag */
+#define DEBUG 0
 
 enum qmp_phy_rev_reg {
 	USB3_PHY_PCS_STATUS,
@@ -354,6 +361,9 @@ static int configure_phy_regs(struct usb_phy *uphy,
 		writel_relaxed(reg->val, phy->base + reg->offset);
 		if (reg->delay)
 			usleep_range(reg->delay, reg->delay + 10);
+
+		if (DEBUG) pr_info("(ssusb) read 0x%02x = 0x%02x\n", reg->offset, readb_relaxed(phy->base + reg->offset));
+
 		reg++;
 	}
 	return 0;

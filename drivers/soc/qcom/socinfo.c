@@ -3,6 +3,10 @@
  * Copyright (c) 2009-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2017-2019, Linaro Ltd.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 #include <linux/err.h>
 #include <linux/module.h>
@@ -42,7 +46,7 @@ enum {
 	HW_PLATFORM_FFA     = 2,
 	HW_PLATFORM_FLUID   = 3,
 	HW_PLATFORM_SVLTE_FFA	= 4,
-	HW_PLATFORM_SVLTE_SURF	= 5,
+	HW_PLATFORM_OEM	= 5,
 	HW_PLATFORM_MTP_MDM = 7,
 	HW_PLATFORM_MTP  = 8,
 	HW_PLATFORM_LIQUID  = 9,
@@ -67,7 +71,7 @@ static const char * const hw_platform[] = {
 	[HW_PLATFORM_FFA] = "FFA",
 	[HW_PLATFORM_FLUID] = "Fluid",
 	[HW_PLATFORM_SVLTE_FFA] = "SVLTE_FFA",
-	[HW_PLATFORM_SVLTE_SURF] = "SLVTE_SURF",
+	[HW_PLATFORM_OEM] = "OHAGI",
 	[HW_PLATFORM_MTP_MDM] = "MDM_MTP_NO_DISPLAY",
 	[HW_PLATFORM_MTP] = "MTP",
 	[HW_PLATFORM_RCM] = "RCM",
@@ -104,6 +108,38 @@ static const char * const qrd_hw_platform_subtype[] = {
 
 static const char * const adp_hw_platform_subtype[] = {
 	[0] = "ADP",
+};
+
+enum {
+	PLATFORM_SUBTYPE_OHAGI00 = 0x0,
+	PLATFORM_SUBTYPE_OHAGI01 = 0x1,
+	PLATFORM_SUBTYPE_OHAGI02 = 0x2,
+	PLATFORM_SUBTYPE_OHAGI03 = 0x3,
+	PLATFORM_SUBTYPE_OHAGI04 = 0x4,
+	PLATFORM_SUBTYPE_OHAGI05 = 0x5,
+	PLATFORM_SUBTYPE_OHAGI06 = 0x6,
+	PLATFORM_SUBTYPE_OHAGI07 = 0x7,
+	PLATFORM_SUBTYPE_OHAGI08 = 0x8,
+	PLATFORM_SUBTYPE_OHAGI09 = 0x9,
+	PLATFORM_SUBTYPE_OHAGI10 = 0xA,
+	PLATFORM_SUBTYPE_OHAGI11 = 0xB,
+	PLATFORM_SUBTYPE_OEM_INVALID,
+};
+
+const char *oem_hw_platform_subtype[] = {
+	[PLATFORM_SUBTYPE_OHAGI00] = "OHAGI00",
+	[PLATFORM_SUBTYPE_OHAGI01] = "OHAGI01",
+	[PLATFORM_SUBTYPE_OHAGI02] = "OHAGI02",
+	[PLATFORM_SUBTYPE_OHAGI03] = "OHAGI03",
+	[PLATFORM_SUBTYPE_OHAGI04] = "OHAGI04",
+	[PLATFORM_SUBTYPE_OHAGI05] = "OHAGI05",
+	[PLATFORM_SUBTYPE_OHAGI06] = "OHAGI06",
+	[PLATFORM_SUBTYPE_OHAGI07] = "OHAGI07",
+	[PLATFORM_SUBTYPE_OHAGI08] = "OHAGI08",
+	[PLATFORM_SUBTYPE_OHAGI09] = "OHAGI09",
+	[PLATFORM_SUBTYPE_OHAGI10] = "OHAGI10",
+	[PLATFORM_SUBTYPE_OHAGI11] = "OHAGI11",
+	[PLATFORM_SUBTYPE_OEM_INVALID] = "Invalid",
 };
 
 enum {
@@ -532,6 +568,13 @@ msm_get_platform_subtype(struct device *dev,
 	} else if (socinfo_get_platform_type() == HW_PLATFORM_ADP) {
 		return scnprintf(buf, PAGE_SIZE, "%-.32s\n",
 					adp_hw_platform_subtype[0]);
+	} else if (socinfo_get_platform_type() == HW_PLATFORM_OEM) {
+		if (hw_subtype >= PLATFORM_SUBTYPE_OEM_INVALID) {
+			pr_err("Invalid hardware platform sub type for oem found\n");
+			hw_subtype = PLATFORM_SUBTYPE_OEM_INVALID;
+		}
+		return snprintf(buf, PAGE_SIZE, "%-.32s\n",
+					oem_hw_platform_subtype[hw_subtype]);
 	} else {
 		if (hw_subtype >= PLATFORM_SUBTYPE_INVALID) {
 			pr_err("Invalid hardware platform subtype\n");

@@ -16,6 +16,10 @@
  * Rewrote bits to get rid of console_lock
  *	01Mar01 Andrew Morton
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
@@ -486,6 +490,24 @@ char *log_buf_addr_get(void)
 u32 log_buf_len_get(void)
 {
 	return log_buf_len;
+}
+
+/* Return log buffer size address*/
+u32* log_buf_len_addr_get(void)
+{
+	return &log_buf_len;
+}
+
+/* Return log_first_idx address */
+u32* log_first_idx_addr_get(void)
+{
+	return &log_first_idx;
+}
+
+/* Return log_next_idx address */
+u32* log_next_idx_addr_get(void)
+{
+	return &log_next_idx;
 }
 
 /* human readable text of the record */

@@ -3,6 +3,11 @@
  * Copyright (c) 2014-2021, The Linux Foundation. All rights reserved.
  */
 
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
+
 #include <linux/module.h>
 #include <linux/kernel.h>
 #include <linux/err.h>
@@ -78,6 +83,9 @@
 /* DEBUG_CTRL4 register bits  */
 #define FORCED_UTMI_DPPULLDOWN	BIT(2)
 #define FORCED_UTMI_DMPULLDOWN	BIT(3)
+
+/* Debug Flag */
+#define DEBUG 0
 
 enum qusb_phy_reg {
 	PORT_TUNE1,
@@ -458,6 +466,8 @@ static void qusb_phy_write_seq(void __iomem *base, u32 *seq, int cnt,
 		writel_relaxed(seq[i], base + seq[i+1]);
 		if (delay)
 			usleep_range(delay, (delay + 2000));
+
+		if (DEBUG) pr_info("(hsusb) read 0x%02x = 0x%02x\n", seq[i+1], readb_relaxed(base + seq[i+1]));
 	}
 }
 

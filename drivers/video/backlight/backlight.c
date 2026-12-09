@@ -5,6 +5,10 @@
  * Copyright (C) 2003,2004 Hewlett-Packard Company
  *
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
 
@@ -21,6 +25,10 @@
 #ifdef CONFIG_PMAC_BACKLIGHT
 #include <asm/backlight.h>
 #endif
+
+//#ifdef KCLIGHT_CUST
+#include <uapi/linux/kclight_uapi.h>
+//#endif KCLIGHT_CUST
 
 static struct list_head backlight_dev_list;
 static struct mutex backlight_dev_list_mutex;
@@ -184,6 +192,14 @@ int backlight_device_set_brightness(struct backlight_device *bd,
 
 	mutex_lock(&bd->ops_lock);
 	if (bd->ops) {
+#ifdef KCLIGHT_CUST
+		if (brightness > bd->props.max_brightness)
+			brightness = bd->props.max_brightness;
+
+		pr_debug("set brightness to %lu\n", brightness);
+		bd->props.brightness = brightness;
+		rc = backlight_update_status(bd);
+#else /* KCLIGHT_CUST */
 		if (brightness > bd->props.max_brightness)
 			rc = -EINVAL;
 		else {
@@ -191,6 +207,7 @@ int backlight_device_set_brightness(struct backlight_device *bd,
 			bd->props.brightness = brightness;
 			rc = backlight_update_status(bd);
 		}
+#endif /* KCLIGHT_CUST */
 	}
 	mutex_unlock(&bd->ops_lock);
 
@@ -210,6 +227,11 @@ static ssize_t brightness_store(struct device *dev,
 	rc = kstrtoul(buf, 0, &brightness);
 	if (rc)
 		return rc;
+
+//#ifdef KCLIGHT_CUST
+#if 0
+	bd->props.kc_brightness_req = brightness;
+#endif /* KCLIGHT_CUST */
 
 	rc = backlight_device_set_brightness(bd, brightness);
 
@@ -233,7 +255,39 @@ static ssize_t max_brightness_show(struct device *dev,
 
 	return sprintf(buf, "%d\n", bd->props.max_brightness);
 }
+//#ifdef KCLIGHT_CUST
+#if 0
+static ssize_t max_brightness_store(struct device *dev,
+		struct device_attribute *attr, const char *buf, size_t count)
+{
+	struct backlight_device *bd = to_backlight_device(dev);
+	unsigned long state;
+	ssize_t ret = -EINVAL;
+	int rc;
+	unsigned long brightness;
+
+	pr_debug("[KCDISP]%s", __func__);
+
+	ret = kstrtoul(buf, 10, &state);
+	if (ret)
+		return ret;
+
+	bd->props.max_brightness = state;
+
+	if (bd->props.kc_brightness_req > bd->props.max_brightness) {
+		brightness = bd->props.max_brightness;
+	} else {
+		brightness = bd->props.kc_brightness_req;
+	}
+
+	rc = backlight_device_set_brightness(bd, brightness);
+
+	return rc ? rc : count;
+}
+static DEVICE_ATTR_RW(max_brightness);
+#else /* KCLIGHT_CUST */
 static DEVICE_ATTR_RO(max_brightness);
+#endif /* KCLIGHT_CUST */
 
 static ssize_t actual_brightness_show(struct device *dev,
 		struct device_attribute *attr, char *buf)

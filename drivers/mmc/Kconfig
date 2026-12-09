@@ -19,4 +19,7 @@ source "drivers/mmc/core/Kconfig"
 
 source "drivers/mmc/host/Kconfig"
 
+config KC_MMC
+    tristate "KC_MMC"
+
 endif # MMC

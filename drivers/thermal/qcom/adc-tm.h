@@ -290,6 +290,9 @@ struct adc_tm_linear_graph {
 	s32 gnd;
 };
 
+int batt_therm_fwd_scale(int64_t code, uint32_t adc_hc_vdd_ref_mv,
+				const struct adc_tm_data *data);
+
 int therm_fwd_scale(int64_t code, uint32_t adc_hc_vdd_ref_mv,
 				const struct adc_tm_data *data);
 

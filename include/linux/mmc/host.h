@@ -22,6 +22,10 @@
 
 struct mmc_ios {
 	unsigned int	clock;			/* clock rate */
+#ifdef CONFIG_KC_MMC
+	unsigned int    old_rate;		/* saved clock rate */
+	unsigned long   clk_ts;			/* time stamp of last updated clock */
+#endif
 	unsigned short	vdd;
 	unsigned int	power_delay_ms;		/* waiting for stable power */
 

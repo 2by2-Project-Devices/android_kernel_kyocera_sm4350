@@ -9,7 +9,10 @@
  *
  * Copyright (C) 2013-2017 Wolfram Sang <wsa@the-dreams.de>
  */
-
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 #define pr_fmt(fmt) "i2c-core: " fmt
 
 #include <dt-bindings/i2c/i2c.h>
@@ -52,6 +55,240 @@
 #define I2C_ADDR_7BITS_COUNT	(I2C_ADDR_7BITS_MAX + 1)
 
 #define I2C_ADDR_DEVICE_ID	0x7c
+
+static char data_buffer[256 * 4];
+static char write_buffer[256 * 4];
+static char read_buffer[256 * 4];
+/*
+	I2C sysfs common function
+*/
+static void hex2string(unsigned char *in, unsigned char *out, int length)
+{
+	unsigned char *ptr = in;
+	unsigned char *ptrout = out;
+	unsigned char t;
+
+	while (length--) {
+		t = (*ptr & 0xF0) >> 4;
+		if (t < 10)
+			*ptrout = t + '0';
+		else
+			*ptrout = t + 'A' - 10;
+
+		ptrout++;
+
+		t = (*ptr & 0x0F);
+		if (t < 10)
+			*ptrout = t + '0';
+		else
+			*ptrout = t + 'A' - 10;
+
+		ptr++;
+		ptrout++;
+	}
+	*ptrout = 0;
+}
+
+static int pows(int x, int y)
+{
+	int result = 1;
+
+	while (y--)
+		result *= x;
+	return result;
+}
+
+int string2hex(const char *buffer, int cnt)
+{
+	int c = 0;
+	char t = 0;
+	int count = cnt;
+
+	while (count--) {
+		t = *(buffer + cnt - count - 1);
+		if (t >= 'A' && t <= 'F')
+			c += ((t - 'A') + 10) * pows(16, count);
+		else if (t >= '0' && t <= '9')
+			c += (t - '0') * pows(16, count);
+		else
+			c = -1;
+	}
+	return c;
+}
+
+char *get_hexbuffer(char *data_buffer, char *hex_buffer)
+{
+	char *ptr = data_buffer;
+	int index = 0;
+
+	while (*ptr && *++ptr) {
+		*(hex_buffer + index++) = string2hex(ptr - 1, 2);
+		ptr++;
+	}
+	*(hex_buffer + index) = 0;
+	return hex_buffer;
+}
+
+/*
+	Write/Read I2C sysfs common function
+*/
+int kc_input_check(int id, int addr, int wr_len, int rd_len, char* buff)
+{
+	if( addr == 0 )
+	{
+		return FALSE;
+	}
+	if( wr_len > sizeof( write_buffer ))
+	{
+		return FALSE;
+	}
+	if( rd_len > sizeof( read_buffer ))
+	{
+		return FALSE;
+	}
+	/* id , buff no check */
+	return TRUE;
+}
+
+int kc_i2c_trans_data(int id, int addr, int wr_len, int rd_len,
+			char* wr_buf, char* rd_buf)
+{
+	int ret;
+	struct i2c_msg msg[2];
+	struct i2c_adapter *adap;
+	int msg_num = 1;
+
+	adap = i2c_get_adapter(id);
+	if (!adap)
+		return -1;
+
+	/* in case of write only */
+	msg[0].addr = addr;
+	msg[0].flags = 0;
+	msg[0].len = wr_len;
+	msg[0].buf = wr_buf;
+	msg_num = 1;
+
+	if( rd_len != 0 )
+	{	/* in case of write and read */
+		msg[1].addr = addr;
+		msg[1].flags = I2C_M_RD;
+		msg[1].len = rd_len;
+		msg[1].buf = rd_buf;
+		msg_num = 2;
+	}
+	/* send i2c */
+	ret = i2c_transfer(adap, &msg[0], msg_num);
+
+	return ret;
+}
+
+static int kc_set_i2c_common(int id, int addr, int wr_len, int rd_len,
+				char* wr_buf, char* rd_buf)
+{
+	/* input check */
+	if( TRUE != kc_input_check(id, addr, wr_len, rd_len, wr_buf) )
+	{
+		pr_info("Error input NG\n");
+		return FALSE;
+	}
+	/* send */
+	return kc_i2c_trans_data(id, addr, wr_len, rd_len, wr_buf, rd_buf);
+}
+
+/*
+	Write I2C sysfs
+*/
+static int kc_set_write_i2c(const char *buffer, const struct kernel_param *kp)
+{
+	int bus_id;
+	int address;
+	int wr_number = 0;
+
+	int ret = 0;
+
+	pr_info("%s\n", buffer);
+	(void)memset( &data_buffer[0],	0x00, sizeof(data_buffer));
+	(void)memset( &write_buffer[0],	0x00, sizeof(write_buffer));
+	(void)memset( &read_buffer[0],	0x00, sizeof(read_buffer));
+
+	/* get arguments */
+	(void)sscanf(buffer, "%x %x %x %1023s",
+			   &bus_id, &address, &wr_number, &data_buffer);
+
+	pr_info("bus_id=%x address=%x wr_number=%x\n", bus_id, address, wr_number);
+	pr_info("data_buffer=%s", data_buffer);
+
+	/* str to hex */
+	(void)get_hexbuffer(&data_buffer[0], &write_buffer[0]);
+
+	/* send i2c */
+	ret = kc_set_i2c_common(bus_id, address, wr_number, 0, &write_buffer[0], &read_buffer[0]);
+
+	if(!ret)
+	{
+		pr_info("kc_set_write_i2c:ret error ret=%d",ret);
+	}
+	return 0;
+}
+
+static int kc_get_write_i2c(char *buffer, const struct kernel_param *kp)
+{
+	return sprintf(buffer, "%s\n", data_buffer);
+}
+
+module_param_call(i2c_write, kc_set_write_i2c, kc_get_write_i2c, NULL, 0644);
+
+/*
+	Read I2C sysfs
+*/
+static int kc_set_read_i2c(const char *buffer, const struct kernel_param *kp)
+{
+	int bus_id;
+	int address;
+	int wr_number = 0;
+	int rd_number = 0;
+
+	int ret = 0;
+
+	pr_info("%s\n", buffer);
+	(void)memset( &data_buffer[0],	0x00, sizeof(data_buffer));
+	(void)memset( &write_buffer[0],	0x00, sizeof(write_buffer));
+	(void)memset( &read_buffer[0],	0x00, sizeof(read_buffer));
+
+	/* get arguments */
+	(void)sscanf(buffer, "%x %x %x %x %1023s",
+			   &bus_id, &address, &wr_number, &rd_number, &data_buffer);
+
+	pr_info("bus_id=%x address=%x wr_number=%x rd_number=%x\n", bus_id, address, wr_number, rd_number);
+	pr_info("data_buffer=%s\n", data_buffer);
+
+	/* str to hex */
+	(void)get_hexbuffer(&data_buffer[0], &write_buffer[0]);
+
+	/* send i2c */
+	ret = kc_set_i2c_common(bus_id, address, wr_number, rd_number, &write_buffer[0], &read_buffer[0]);
+
+	/* hex to str */
+	if(ret)
+	{
+		(void)memset( &data_buffer[0],	0x00, sizeof(data_buffer));
+		hex2string( &read_buffer[0], &data_buffer[0], rd_number );
+		pr_info("hex2string=%s\n",data_buffer);
+	}
+	else
+	{
+		pr_info("kc_set_read_i2c:ret error ret=%d\n",ret);
+	}
+	return 0;
+}
+
+static int kc_get_read_i2c(char *buffer, const struct kernel_param *kp)
+{
+	return sprintf(buffer, "%s\n", data_buffer);
+}
+
+module_param_call(i2c_read, kc_set_read_i2c, kc_get_read_i2c, NULL, 0644);
 
 /*
  * core_lock protects i2c_adapter_idr, and guarantees that device detection,

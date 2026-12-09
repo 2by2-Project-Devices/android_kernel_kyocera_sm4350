@@ -113,4 +113,9 @@ config QTI_QBG
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called qti-qbg-main.
+
+config KC_MIN_DISABLED
+	tristate "Battery capacity minimum setting"
+	depends on POWER_SUPPLY
+	default n
 endif

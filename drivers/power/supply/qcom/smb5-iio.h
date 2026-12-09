@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  * Copyright (c) 2020-2021 The Linux Foundation. All rights reserved.
@@ -76,6 +80,10 @@ enum bat_smb_parallel_iio_channels {
 	BAT_SMB_PARALLEL_CONSTANT_CHARGE_CURRENT_MAX,
 	BAT_SMB_PARALLEL_VOLTAGE_MAX,
 	BAT_SMB_PARALLEL_CHARGE_TYPE,
+};
+
+enum bat_qg_iio_channels {
+	BAT_QG_VOLTAGE_MAX,
 };
 
 struct smb5_iio_prop_channels {

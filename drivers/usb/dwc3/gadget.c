@@ -8,6 +8,11 @@
  *	    Sebastian Andrzej Siewior <bigeasy@linutronix.de>
  */
 
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
+
 #include <linux/kernel.h>
 #include <linux/delay.h>
 #include <linux/slab.h>
@@ -35,6 +40,16 @@
 static int __dwc3_gadget_start(struct dwc3 *dwc);
 static void dwc3_gadget_disconnect_interrupt(struct dwc3 *dwc);
 static void dwc3_gadget_wakeup_interrupt(struct dwc3 *dwc, bool remote_wakeup);
+
+static int g_full_speed_fact = 0;
+#ifndef MODULE
+static int __init gadget_setup_full_speed_fact(char *buf)
+{
+	g_full_speed_fact = 1;
+	return 0;
+}
+early_param("full_speed_fact", gadget_setup_full_speed_fact);
+#endif /* MODULE */
 
 /**
  * dwc3_gadget_set_test_mode - enables usb2 test modes
@@ -2441,10 +2456,16 @@ static int dwc3_gadget_run_stop(struct dwc3 *dwc, int is_on, int suspend)
 		reg1 = dwc3_readl(dwc->regs, DWC3_DCFG);
 		reg1 &= ~(DWC3_DCFG_SPEED_MASK);
 
+		if (g_full_speed_fact == 1) {
+			dwc->maximum_speed = USB_SPEED_FULL;
+		}
+
 		if (dwc->maximum_speed == USB_SPEED_SUPER_PLUS)
 			reg1 |= DWC3_DCFG_SUPERSPEED_PLUS;
 		else if (dwc->maximum_speed == USB_SPEED_HIGH)
 			reg1 |= DWC3_DCFG_HIGHSPEED;
+		else if (dwc->maximum_speed == USB_SPEED_FULL)
+			reg1 |= DWC3_DCFG_FULLSPEED;
 		else
 			reg1 |= DWC3_DCFG_SUPERSPEED;
 		dwc3_writel(dwc->regs, DWC3_DCFG, reg1);
@@ -2708,14 +2729,8 @@ static void dwc3_gadget_enable_irq(struct dwc3 *dwc)
 			DWC3_DEVTEN_USBRSTEN |
 			DWC3_DEVTEN_DISCONNEVTEN);
 
-	/*
-	 * Enable SUSPENDEVENT(BIT:6) for version 230A and above
-	 * else enable USB Link change event (BIT:3) for older version
-	 */
 	if (dwc->revision < DWC3_REVISION_230A)
 		reg |= DWC3_DEVTEN_ULSTCNGEN;
-	else
-		reg |= DWC3_DEVTEN_EOPFEN;
 
 	/* On 2.30a and above this bit enables U3/L2-L1 Suspend Events */
 	if (dwc->revision >= DWC3_REVISION_230A)
@@ -3912,6 +3927,13 @@ static void dwc3_gadget_conndone_interrupt(struct dwc3 *dwc)
 	speed = reg & DWC3_DSTS_CONNECTSPD;
 	dwc->speed = speed;
 	dbg_event(0xFF, "CONNECT DONE", speed);
+
+	/* Enable SUSPENDEVENT(BIT:6) for version 230A and above */
+	if (dwc->revision >= DWC3_REVISION_230A) {
+		reg = dwc3_readl(dwc->regs, DWC3_DEVTEN);
+		reg |= DWC3_DEVTEN_EOPFEN;
+		dwc3_writel(dwc->regs, DWC3_DEVTEN, reg);
+	}
 
 	/* Reset the retry on erratic error event count */
 	dwc->retries_on_error = 0;

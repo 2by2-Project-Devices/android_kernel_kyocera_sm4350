@@ -7,6 +7,11 @@ menu "USB Power Delivery"
 config USB_PD
 	def_bool n
 
+config KC_USB_IS_VBUS_ACTIVE
+	tristate "is_vbus_active() is availabled."
+	depends on USB_PD
+	default n
+
 config USB_PD_POLICY
 	tristate "USB Power Delivery Protocol and Policy Engine"
 	depends on EXTCON

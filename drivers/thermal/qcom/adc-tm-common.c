@@ -9,6 +9,83 @@
 #include "adc-tm.h"
 
 /*
+ * Voltage to temperature table for 100k pull up for bat_therm with
+ * Alium.
+ */
+static const struct adc_tm_map_pt adcmap_batt_therm_100k[] = {
+	{1840000,	-400},
+	{1835000,	-380},
+	{1828000,	-360},
+	{1821000,	-340},
+	{1813000,	-320},
+	{1803000,	-300},
+	{1793000,	-280},
+	{1781000,	-260},
+	{1768000,	-240},
+	{1753000,	-220},
+	{1737000,	-200},
+	{1719000,	-180},
+	{1700000,	-160},
+	{1679000,	-140},
+	{1655000,	-120},
+	{1630000,	-100},
+	{1603000,	-80},
+	{1574000,	-60},
+	{1543000,	-40},
+	{1510000,	-20},
+	{1475000,	0},
+	{1438000,	20},
+	{1400000,	40},
+	{1360000,	60},
+	{1318000,	80},
+	{1276000,	100},
+	{1232000,	120},
+	{1187000,	140},
+	{1142000,	160},
+	{1097000,	180},
+	{1051000,	200},
+	{1005000,	220},
+	{960000,	240},
+	{915000,	260},
+	{871000,	280},
+	{828000,	300},
+	{786000,	320},
+	{745000,	340},
+	{705000,	360},
+	{666000,	380},
+	{629000,	400},
+	{594000,	420},
+	{560000,	440},
+	{527000,	460},
+	{497000,	480},
+	{467000,	500},
+	{439000,	520},
+	{413000,	540},
+	{388000,	560},
+	{365000,	580},
+	{343000,	600},
+	{322000,	620},
+	{302000,	640},
+	{284000,	660},
+	{267000,	680},
+	{251000,	700},
+	{235000,	720},
+	{221000,	740},
+	{208000,	760},
+	{195000,	780},
+	{184000,	800},
+	{173000,	820},
+	{163000,	840},
+	{153000,	860},
+	{144000,	880},
+	{136000,	900},
+	{128000,	920},
+	{120000,	940},
+	{114000,	960},
+	{107000,	980}
+};
+
+/*
  * Voltage to temperature table for NTCG104EF104 thermistor with
  * 1.875V reference and 100k pull-up.
  */
@@ -350,6 +427,23 @@ int adc_tm_is_valid(struct adc_tm_chip *chip)
 			return 0;
 
 	return -EINVAL;
+}
+
+int batt_therm_fwd_scale(int64_t code, uint32_t adc_hc_vdd_ref_mv,
+			const struct adc_tm_data *data)
+{
+	int64_t volt = 0;
+	int result = 0;
+
+	volt = (s64) code * adc_hc_vdd_ref_mv;
+	volt = div64_s64(volt, (data->full_scale_code_volt));
+
+	/* Same API can be used for resistance-temperature table */
+	adc_tm_map_voltage_temp(adcmap_batt_therm_100k,
+				 ARRAY_SIZE(adcmap_batt_therm_100k),
+				 (int) volt, &result);
+
+	return result;
 }
 
 int therm_fwd_scale(int64_t code, uint32_t adc_hc_vdd_ref_mv,

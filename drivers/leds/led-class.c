@@ -5,6 +5,11 @@
  * Copyright (C) 2005 John Lenz <lenz@cs.wisc.edu>
  * Copyright (C) 2005-2007 Richard Purdie <rpurdie@openedhand.com>
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2020 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/ctype.h>
 #include <linux/device.h>
@@ -55,8 +60,10 @@ static ssize_t brightness_store(struct device *dev,
 	if (ret)
 		goto unlock;
 
-	if (state == LED_OFF)
-		led_trigger_remove(led_cdev);
+#ifdef KCLIGHT_CUST
+//	if (state == LED_OFF)
+//		led_trigger_remove(led_cdev);
+#endif
 	led_set_brightness(led_cdev, state);
 	flush_work(&led_cdev->set_brightness_work);
 

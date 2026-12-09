@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 /* SPDX-License-Identifier: GPL-2.0 */
 /*
  * Code shared between the different Qualcomm PMIC voltage ADCs
@@ -243,6 +247,8 @@ enum vadc_scale_fn_type {
 	SCALE_HW_CALIB_PM5_GEN3_BATT_THERM_100K,
 	SCALE_HW_CALIB_PM5_GEN3_BATT_ID_100K,
 	SCALE_HW_CALIB_PM5_GEN3_USB_IN_I,
+	SCALE_OEM_THERM,
+	SCALE_OEM_THERM_PMK8003,
 	SCALE_HW_CALIB_INVALID,
 };
 

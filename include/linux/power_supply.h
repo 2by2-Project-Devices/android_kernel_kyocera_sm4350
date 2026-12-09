@@ -1,3 +1,7 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
 /* SPDX-License-Identifier: GPL-2.0-only */
 /*
  *  Universal power supply monitor class
@@ -92,6 +96,12 @@ enum {
 	POWER_SUPPLY_SCOPE_DEVICE,
 };
 
+enum {
+	POWER_SUPPLY_PD_INACTIVE = 0,
+	POWER_SUPPLY_PD_ACTIVE,
+	POWER_SUPPLY_PD_PPS_ACTIVE,
+};
+
 enum power_supply_property {
 	/* Properties of type `int' */
 	POWER_SUPPLY_PROP_STATUS = 0,
@@ -166,9 +176,85 @@ enum power_supply_property {
 	POWER_SUPPLY_PROP_MANUFACTURE_YEAR,
 	POWER_SUPPLY_PROP_MANUFACTURE_MONTH,
 	POWER_SUPPLY_PROP_MANUFACTURE_DAY,
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	/* OEM added of type `int' */
+//	POWER_SUPPLY_PROP_OEM_TYPEC_MODE,
+//	POWER_SUPPLY_PROP_OEM_TYPEC_CC_ORIENTATION,
+//	POWER_SUPPLY_PROP_OEM_PD_ACTIVE,
+	POWER_SUPPLY_PROP_OEM_HW_CURRENT_MAX,
+	POWER_SUPPLY_PROP_OEM_REAL_TYPE,
+	POWER_SUPPLY_PROP_OEM_CHARGING_ENABLED,
+	POWER_SUPPLY_PROP_OEM_INPUT_CURRENT_MAX,
+	POWER_SUPPLY_PROP_OEM_INPUT_SUSPEND,
+	POWER_SUPPLY_PROP_OEM_BATTFET_SUSPEND,
+//	POWER_SUPPLY_PROP_OEM_PD_VOLTAGE_MAX,
+	POWER_SUPPLY_PROP_OEM_RECHARGE_VOL,
+	POWER_SUPPLY_PROP_BMS_BATT_STATUS,
+	POWER_SUPPLY_PROP_BMS_FACT_SETTING,
+	POWER_SUPPLY_PROP_BMS_FACT_PERCENT_HIGH,
+	POWER_SUPPLY_PROP_BMS_FACT_PERCENT_LOW,
+	POWER_SUPPLY_PROP_OEM_BATT_CHG_ENABLED,
+	POWER_SUPPLY_PROP_BATTERY_CARE_MODE,
+	POWER_SUPPLY_PROP_BATTERY_CARE_NOTIFICATION,
+	POWER_SUPPLY_PROP_OEM_LOWBATT_BOOT,
+	POWER_SUPPLY_PROP_OEM_CYCLE_COUNT,
+	POWER_SUPPLY_PROP_OEM_CYCLE_INCREASE,
+	POWER_SUPPLY_PROP_OEM_ONLINE_TIME,
+	POWER_SUPPLY_PROP_OEM_AUTO_ON_ENABLE,
+	POWER_SUPPLY_PROP_OEM_AUTO_ON_DETECT,
+	POWER_SUPPLY_PROP_OEM_CHGPAD_DETECT,
+	POWER_SUPPLY_PROP_OEM_CHARGING_LOG,
+	POWER_SUPPLY_PROP_OEM_DOCK,
+	POWER_SUPPLY_PROP_OEM_OFFCHG_STATUS,
+	POWER_SUPPLY_PROP_CHARGER_STATUS,
+	POWER_SUPPLY_PROP_LW_LOW_STATUS,
+	POWER_SUPPLY_PROP_OEM_DUALROLE_DISABLED,
+#ifdef CONFIG_OEM_HKADC
+	POWER_SUPPLY_PROP_PA2_THERM,
+	POWER_SUPPLY_PROP_SKIN_THERM,
+	POWER_SUPPLY_PROP_PA1_THERM,
+	POWER_SUPPLY_PROP_MODULE_5GW_THERM,
+	POWER_SUPPLY_PROP_QUIET_THERM,
+	POWER_SUPPLY_PROP_BAT_THERM,
+	POWER_SUPPLY_PROP_BAT_ID_VOLTAGE,
+	POWER_SUPPLY_PROP_CHARGER_SKIN_THERM,
+	POWER_SUPPLY_PROP_USB_THERM,
+	POWER_SUPPLY_PROP_IN_CAMERA_THERM,
+	POWER_SUPPLY_PROP_OUT_CAMERA_THERM,
+	POWER_SUPPLY_PROP_XO_THERM,
+	POWER_SUPPLY_PROP_LCD_THERM,
+	POWER_SUPPLY_PROP_MODULE_5GE_THERM,
+	POWER_SUPPLY_PROP_USB_TEMP_LEVEL,
+#endif
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	POWER_SUPPLY_PROP_WCHG_IC_ENABLED,
+	POWER_SUPPLY_PROP_WCHG_ICL_MAX,
+	POWER_SUPPLY_PROP_WCHG_INHIBIT_EN,
+	POWER_SUPPLY_PROP_WCHG_DUMMY,
+	POWER_SUPPLY_PROP_WCHG_TYPE,
+	POWER_SUPPLY_PROP_ITERM_LIMIT_ENABLE,
+	POWER_SUPPLY_PROP_WCHG_I2C_INIT,
+#endif
+	/* Local extensions */
+	POWER_SUPPLY_PROP_SET_SHIP_MODE,
+	POWER_SUPPLY_PROP_VOLTAGE_VPH,
+	POWER_SUPPLY_PROP_CHARGE_ENABLED,
+//	POWER_SUPPLY_PROP_BATTERY_CHARGING_ENABLED,
+	POWER_SUPPLY_PROP_INPUT_SUSPEND,
+	POWER_SUPPLY_PROP_SYSTEM_TEMP_LEVEL,
+	POWER_SUPPLY_PROP_RESISTANCE,
+	POWER_SUPPLY_PROP_RESISTANCE_ID, /* in 0hms */
+//	POWER_SUPPLY_PROP_OEM_PD_VOLTAGE_MIN,
+//	POWER_SUPPLY_PROP_OEM_PD_CURRENT_MAX,
+	POWER_SUPPLY_PROP_MOISTURE_DETECTED,
+#endif
 	/* Properties of type `const char *' */
 	POWER_SUPPLY_PROP_MODEL_NAME,
 	POWER_SUPPLY_PROP_MANUFACTURER,
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	POWER_SUPPLY_PROP_BATTERY_TYPE,
+	POWER_SUPPLY_PROP_FASTCHARGE_MODE,
+#endif
 	POWER_SUPPLY_PROP_SERIAL_NUMBER,
 	POWER_SUPPLY_PROP_QUICK_CHARGE_TYPE,
 	POWER_SUPPLY_PROP_TX_ADAPTER,
@@ -194,6 +280,25 @@ enum power_supply_type {
 	POWER_SUPPLY_TYPE_USB_HVDCP_3,		/* Efficient High Voltage DCP */
 	POWER_SUPPLY_TYPE_USB_HVDCP_3P5,	/* Efficient High Voltage DCP */
 	POWER_SUPPLY_TYPE_USB_FLOAT,		/* Floating charger */
+#if IS_BUILTIN(CONFIG_KC_UEVENT)
+	POWER_SUPPLY_TYPE_DC,				/* OEM CLADLE CHARGER */
+#ifdef CONFIG_OEM_HKADC
+	POWER_SUPPLY_TYPE_HKADC,		/* OEM HKADC */
+#endif
+#ifdef CONFIG_OEM_WIRELESS_CHARGER
+	POWER_SUPPLY_TYPE_WPC,			/* OEM WIRELESS CHARGER */
+#endif
+	POWER_SUPPLY_TYPE_BMS,			/* Battery Monitor System */
+	POWER_SUPPLY_TYPE_PARALLEL,		/* Parallel Path */
+	POWER_SUPPLY_TYPE_MAIN,			/* Main Path */
+	POWER_SUPPLY_TYPE_WIPOWER,		/* Wipower */
+	POWER_SUPPLY_TYPE_UFP,			/* Type-C UFP */
+	POWER_SUPPLY_TYPE_DFP,			/* Type-C DFP */
+	POWER_SUPPLY_TYPE_CHARGE_PUMP,		/* Charge Pump */
+// #ifdef CONFIG_BATT_VERIFY_BY_DS28E16
+	POWER_SUPPLY_TYPE_BATT_VERIFY,          /* battery verify */
+// #endif
+#endif
 };
 
 enum power_supply_usb_type {
@@ -207,6 +312,24 @@ enum power_supply_usb_type {
 	POWER_SUPPLY_USB_TYPE_PD_DRP,		/* PD Dual Role Port */
 	POWER_SUPPLY_USB_TYPE_PD_PPS,		/* PD Programmable Power Supply */
 	POWER_SUPPLY_USB_TYPE_APPLE_BRICK_ID,	/* Apple Charging Method */
+};
+
+/* Indicates USB Type-C CC connection status */
+enum max_power_supply_typec_mode {
+	POWER_SUPPLY_TYPEC_NONE,
+
+	/* Acting as source */
+	POWER_SUPPLY_TYPEC_SINK,		/* Rd only */
+	POWER_SUPPLY_TYPEC_SINK_POWERED_CABLE,	/* Rd/Ra */
+	POWER_SUPPLY_TYPEC_SINK_DEBUG_ACCESSORY,/* Rd/Rd */
+	POWER_SUPPLY_TYPEC_SINK_AUDIO_ADAPTER,	/* Ra/Ra */
+	POWER_SUPPLY_TYPEC_POWERED_CABLE_ONLY,	/* Ra only */
+
+	/* Acting as sink */
+	POWER_SUPPLY_TYPEC_SOURCE_DEFAULT,	/* Rp default */
+	POWER_SUPPLY_TYPEC_SOURCE_MEDIUM,	/* Rp 1.5A */
+	POWER_SUPPLY_TYPEC_SOURCE_HIGH,		/* Rp 3A */
+	POWER_SUPPLY_TYPEC_NON_COMPLIANT,
 };
 
 enum power_supply_quick_charge_type {
@@ -390,12 +513,22 @@ struct power_supply_battery_info {
 	int charge_full_design_uah;	    /* microAmp-hours */
 	int voltage_min_design_uv;	    /* microVolts */
 	int voltage_max_design_uv;	    /* microVolts */
+	int tricklecharge_current_ua;	    /* microAmps */
 	int precharge_current_ua;	    /* microAmps */
+	int precharge_voltage_max_uv;	    /* microVolts */
 	int charge_term_current_ua;	    /* microAmps */
+	int charge_restart_voltage_uv;	    /* microVolts */
+	int overvoltage_limit_uv;	    /* microVolts */
 	int constant_charge_current_max_ua; /* microAmps */
 	int constant_charge_voltage_max_uv; /* microVolts */
 	int factory_internal_resistance_uohm;   /* microOhms */
 	int ocv_temp[POWER_SUPPLY_OCV_TEMP_MAX];/* celsius */
+	int temp_ambient_alert_min;             /* celsius */
+	int temp_ambient_alert_max;             /* celsius */
+	int temp_alert_min;                     /* celsius */
+	int temp_alert_max;                     /* celsius */
+	int temp_min;                           /* celsius */
+	int temp_max;                           /* celsius */
 	struct power_supply_battery_ocv_table *ocv_table[POWER_SUPPLY_OCV_TEMP_MAX];
 	int ocv_table_size[POWER_SUPPLY_OCV_TEMP_MAX];
 	struct power_supply_resistance_temp_table *resist_table;
