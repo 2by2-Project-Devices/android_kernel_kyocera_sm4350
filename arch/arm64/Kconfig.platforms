@@ -220,6 +220,13 @@ config ARCH_HOLI
 	  HOLI chipset. If you do not wish to build a kernel that
 	  runs on this chipset or if you are unsure, say 'N' here.
 
+config MACH_KYOCERA_OHAGI
+	bool "Kyocera OHAGI (SM4350) devices"
+	depends on ARCH_HOLI
+	help
+	  Build the Kyocera OHAGI device tree blobs and overlays
+	  from arch/arm64/boot/dts/kyocera.
+
 config ARCH_BLAIR
 	bool "Enable Support for Qualcomm Technologies, Inc. BLAIR"
 	depends on ARCH_QCOM

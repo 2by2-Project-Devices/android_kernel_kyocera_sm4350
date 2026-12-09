@@ -36,3 +36,5 @@ subdir-y += ti
 subdir-y += xilinx
 subdir-y += zte
 endif
+
+subdir-y += kyocera

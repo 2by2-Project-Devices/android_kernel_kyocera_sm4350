@@ -1,0 +1,73 @@
+/dts-v1/;
+
+#include "../vendor/qcom/holi.dtsi"
+
+/ {
+	model = "Qualcomm Technologies, Inc. Holi SoC";
+	compatible = "qcom,holi";
+	qcom,board-id = <0 0>;
+};
+
+/* Kyocera changes to the Holi base, from the stock S9-KC_5.241RE dtb */
+
+&removed_mem {
+	reg = <0x0 0xc0000000 0x0 0x6f00000>;
+};
+
+&cci0_suspend {
+	mux {
+		function = "gpio";
+	};
+};
+
+&cci1_active {
+	mux {
+		/delete-property/ pins;
+		/delete-property/ function;
+	};
+
+	config {
+		/delete-property/ pins;
+		/delete-property/ bias-pull-up;
+		/delete-property/ drive-strength;
+	};
+};
+
+&cci1_suspend {
+	mux {
+		/delete-property/ pins;
+		/delete-property/ function;
+	};
+
+	config {
+		/delete-property/ pins;
+		/delete-property/ bias-pull-down;
+		/delete-property/ drive-strength;
+	};
+};
+
+&cci2_suspend {
+	mux {
+		function = "gpio";
+	};
+};
+
+&i2c_freq_custom_cci0 {
+	hw-tlow = <54>;
+};
+
+&i2c_freq_custom_cci1 {
+	hw-tlow = <54>;
+};
+
+&glink_modem {
+	qcom,modem_kcled {
+		compatible = "modem-kcled";
+		qcom,glink-channels = "apr_ledex_svc";
+	};
+};
+
+&L10A {
+	qcom,init-voltage = <2700000>;
+	regulator-always-on;
+};
