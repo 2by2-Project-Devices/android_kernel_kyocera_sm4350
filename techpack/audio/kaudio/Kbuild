@@ -130,7 +130,7 @@ ifeq ($(KERNEL_BUILD), 0)
 KBUILD_EXTRA_SYMBOLS +=$(OUT)/obj/vendor/qcom/opensource/audio-kernel/asoc/codecs/Module.symvers
 endif
 
-obj-m += kaudio_dlkm.o
+obj-$(CONFIG_SND_SOC_KAUDIO) += kaudio_dlkm.o
 kaudio_dlkm-y := $(KAUDIO_OBJS)
 
 # inject some build related information
