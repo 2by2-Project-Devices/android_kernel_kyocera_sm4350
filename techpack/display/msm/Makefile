@@ -170,5 +170,5 @@ obj-$(CONFIG_DISPLAY_BUILD)	+= msm_drm.o
 obj-$(CONFIG_DRM_FBDEV_EMULATION) += msm_fbdev.o
 
 # KCDISP_CUST +
-obj-m += kyocera/kdisp_pmic_drv.o
+obj-$(CONFIG_DISPLAY_BUILD) += kyocera/kdisp_pmic_drv.o
 # KCDISP_CUST -
