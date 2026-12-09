@@ -3,12 +3,21 @@
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2015-2020, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 #include <linux/iopoll.h>
 
 #include "sde_hwio.h"
 #include "sde_hw_catalog.h"
 #include "sde_hw_intf.h"
 #include "sde_dbg.h"
+
+//#ifdef KDISP_DEBUG
+#include "../kyocera/kdisp_debug.h"
+//#endif /* KDISP_DEBUG */
 
 #define INTF_TIMING_ENGINE_EN           0x000
 #define INTF_CONFIG                     0x004
@@ -190,6 +199,40 @@ static inline void _check_and_set_comp_bit(struct sde_hw_intf *ctx,
 		(*intf_cfg2) |= BIT(12);
 }
 
+#ifdef KDISP_DEBUG
+static void kdisp_debug_log_output_sde_reg(struct sde_hw_blk_reg_map *c)
+{
+	u32 data;
+
+	data = SDE_REG_READ(c, INTF_HSYNC_CTL);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_HSYNC_CTL=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_VSYNC_PERIOD_F0);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_VSYNC_PERIOD_F0=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_VSYNC_PULSE_WIDTH_F0);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_VSYNC_PULSE_WIDTH_F0=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_DISPLAY_HCTL);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_DISPLAY_HCTL=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_DISPLAY_V_START_F0);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_DISPLAY_V_START_F0=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_DISPLAY_V_END_F0);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_DISPLAY_V_END_F0=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_ACTIVE_HCTL);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_ACTIVE_HCTL=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_ACTIVE_V_START_F0);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_ACTIVE_V_START_F0=%x\n", __func__, data);
+
+	data = SDE_REG_READ(c, INTF_ACTIVE_V_END_F0);
+	KCDISP_LOG_SEQ("[KCDISP] %s: INTF_ACTIVE_V_END_F0=%x\n", __func__, data);
+}
+#endif /* KDISP_DEBUG */
+
 static void sde_hw_intf_setup_timing_engine(struct sde_hw_intf *ctx,
 		const struct intf_timing_params *p,
 		const struct sde_format *fmt)
@@ -363,6 +406,12 @@ static void sde_hw_intf_setup_timing_engine(struct sde_hw_intf *ctx,
 	SDE_REG_WRITE(c, INTF_CONFIG2, intf_cfg2);
 	SDE_REG_WRITE(c, INTF_DISPLAY_DATA_HCTL, display_data_hctl);
 	SDE_REG_WRITE(c, INTF_ACTIVE_DATA_HCTL, active_data_hctl);
+
+#ifdef KDISP_DEBUG
+	if (kdisp_get_debug(KDISP_DEBUG_SEQ)) {
+		kdisp_debug_log_output_sde_reg(c);
+	}
+#endif /* KDISP_DEBUG */
 }
 
 static void sde_hw_intf_enable_timing_engine(

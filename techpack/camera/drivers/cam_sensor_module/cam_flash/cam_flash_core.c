@@ -212,6 +212,112 @@ free_pwr_settings:
 	return rc;
 }
 
+int cam_flash_i2c_gpios_ops(struct cam_flash_ctrl *fctrl,
+	uint32_t op_mode)
+{
+	int rc = 0;
+	struct cam_sensor_power_ctrl_t *pwr_info = NULL;
+	struct msm_camera_gpio_num_info *gpio_num_info = NULL;
+	int seq_type = -1;
+	int seq_type_ex = -1;
+	int config_val = -1;
+	int config_val_ex = -1;
+	int sleep_val = -1;
+	int sleep_val_ex = -1;
+	int flash_mode = (op_mode & 0xFF000000) >> 24;
+	int flash_action = op_mode & 0xFFFFFF;
+
+	if (!fctrl) {
+		CAM_ERR(CAM_FLASH, "Invalid argument %d", __LINE__);
+		return -EINVAL;
+	}
+	pwr_info = &fctrl->power_info;
+	gpio_num_info = pwr_info->gpio_num_info;
+	if (!gpio_num_info) {
+		CAM_ERR(CAM_FLASH, "Invalid argument %d", __LINE__);
+		return -EINVAL;
+	}
+
+	//SENSOR_CUSTOM_GPIO1:gpio30, flash control
+	//SENSOR_CUSTOM_GPIO2:gpio49, torch control
+	switch (flash_mode) {
+	case CAM_FLASH_PACKET_OPMODE_PRE_FLASH:
+	case CAM_FLASH_PACKET_OPMODE_TORCH:
+		seq_type = SENSOR_CUSTOM_GPIO2;
+		break;
+	case CAM_FLASH_PACKET_OPMODE_MAIN:
+	case CAM_FLASH_PACKET_OPMODE_CALIBRITION:
+		seq_type = SENSOR_CUSTOM_GPIO1;
+		break;
+	case CAM_FLASH_PACKET_OPMODE_MAX:
+		//streamoff
+		seq_type = SENSOR_CUSTOM_GPIO1;
+		seq_type_ex = SENSOR_CUSTOM_GPIO2;
+		break;
+	default:
+		break;
+	}
+
+	if ((seq_type < 0) && (seq_type_ex < 0)) {
+		CAM_ERR(CAM_FLASH, "error  seq_type %d", __LINE__);
+		goto IGNORE_TAG;
+	}
+
+	switch (flash_action) {
+	case CAM_FLASH_PACKET_ACTION_OFF:
+		if ((SENSOR_CUSTOM_GPIO1== seq_type)
+				&& (SENSOR_CUSTOM_GPIO2 == seq_type_ex)) {
+			config_val = 0;
+			sleep_val = 200;
+			config_val_ex = 0;
+			sleep_val_ex = 200;
+		} else if ((SENSOR_CUSTOM_GPIO2 == seq_type)) {
+			config_val = 0;
+			sleep_val = 200;
+		} else if ((SENSOR_CUSTOM_GPIO1 == seq_type)) {
+			config_val = 0;
+			sleep_val = 200;
+		}
+		break;
+	case CAM_FLASH_PACKET_ACTION_LOW:
+		//torch & preflash
+		if (SENSOR_CUSTOM_GPIO2 == seq_type) {
+			config_val = 0;
+			sleep_val = 200;
+		}
+		break;
+	case CAM_FLASH_PACKET_ACTION_HI:
+		//calibration & mainflash
+		if (SENSOR_CUSTOM_GPIO1 == seq_type) {
+			config_val = 1;
+			sleep_val = 1;
+		}
+		break;
+	case CAM_FLASH_PACKET_ACTION_PRECISION:
+	case CAM_FLASH_PACKET_ACTION_CHG_REC_CUR_S:
+	case CAM_FLASH_PACKET_ACTION_CHG_REC_CUR_E:
+	default:
+		goto IGNORE_TAG;
+	}
+
+	if ((seq_type > 0) && (config_val >= 0) && (sleep_val > 0)) {
+		cam_res_mgr_gpio_set_value(
+			gpio_num_info->gpio_num[seq_type],
+			config_val);
+		msleep(sleep_val);
+	}
+
+	if ((seq_type_ex > 0) && (config_val_ex >= 0) && (sleep_val_ex > 0)) {
+		cam_res_mgr_gpio_set_value(
+			gpio_num_info->gpio_num[seq_type_ex],
+			config_val_ex);
+		msleep(sleep_val_ex);
+	}
+
+IGNORE_TAG:
+	return rc;
+}
+
 int cam_flash_pmic_flush_request(struct cam_flash_ctrl *fctrl,
 	enum cam_flash_flush_type type, uint64_t req_id)
 {
@@ -989,6 +1095,8 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 	uint32_t frm_offset = 0;
 	size_t len_of_buffer;
 	size_t remain_len;
+	uint32_t operation_code;
+	uint32_t operation_mode;
 	struct cam_flash_init *flash_init = NULL;
 	struct common_header  *cmn_hdr = NULL;
 	struct cam_control *ioctl_ctrl = NULL;
@@ -1054,6 +1162,14 @@ int cam_flash_i2c_pkt_parser(struct cam_flash_ctrl *fctrl, void *arg)
 
 	if (csl_packet->header.request_id > fctrl->last_flush_req)
 		fctrl->last_flush_req = 0;
+
+	operation_code = csl_packet->header.op_code & 0xFFFFFF;
+	if ((CAM_FLASH_PACKET_OPCODE_SET_OPS == operation_code)
+		|| (CAM_FLASH_PACKET_OPCODE_NON_REALTIME_SET_OPS == operation_code)
+		|| (CAM_FLASH_PACKET_OPCODE_STREAM_OFF == operation_code)) {
+		operation_mode = csl_packet->header.padding;
+				rc = fctrl->func_tbl.gpios_ops(fctrl, operation_mode);
+	}
 
 	switch (csl_packet->header.op_code & 0xFFFFFF) {
 	case CAM_FLASH_PACKET_OPCODE_INIT: {

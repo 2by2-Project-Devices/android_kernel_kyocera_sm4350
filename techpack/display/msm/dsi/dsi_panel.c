@@ -3,6 +3,11 @@
  * Copyright (c) 2022-2023 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/delay.h>
 #include <linux/slab.h>
@@ -17,6 +22,8 @@
 #include "sde_dbg.h"
 #include "sde_dsc_helper.h"
 #include "sde_vdc_helper.h"
+
+#include "../kyocera/kdisp_drv.h"
 
 /**
  * topology is currently defined by a set of following 3 values:
@@ -36,6 +43,14 @@
 #define DEFAULT_PANEL_PREFILL_LINES	25
 #define HIGH_REFRESH_RATE_THRESHOLD_TIME_US	500
 #define MIN_PREFILL_LINES      40
+
+
+#define KCDISP_CUST
+#ifdef KCDISP_CUST
+#include <linux/kctouch.h>
+#include <linux/string.h>
+#include "../kyocera/kdisp_debug.h"
+#endif /* KCDISP_CUST */
 
 static void dsi_dce_prepare_pps_header(char *buf, u32 pps_delay_ms)
 {
@@ -267,6 +282,10 @@ static int dsi_panel_reset(struct dsi_panel *panel)
 		gpio_set_value(r_config->reset_gpio,
 			       r_config->sequence[i].level);
 
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP] %s: RESET=%d sleep_ms=%d\n",
+		__func__, r_config->sequence[i].level, r_config->sequence[i].sleep_ms);
+#endif /* KDISP_DEBUG */
 
 		if (r_config->sequence[i].sleep_ms)
 			usleep_range(r_config->sequence[i].sleep_ms * 1000,
@@ -325,6 +344,10 @@ static int dsi_panel_set_pinctrl_state(struct dsi_panel *panel, bool enable)
 	else
 		state = panel->pinctrl.suspend;
 
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP]%s: enable=%d\n", __func__, enable);
+#endif /* KDISP_DEBUG */
+
 	rc = pinctrl_select_state(panel->pinctrl.pinctrl, state);
 	if (rc)
 		DSI_ERR("[%s] failed to set pin state, rc=%d\n",
@@ -332,11 +355,82 @@ static int dsi_panel_set_pinctrl_state(struct dsi_panel *panel, bool enable)
 
 	return rc;
 }
+#ifdef KCDISP_CUST
+#define BLANK   1
+#define UNBLANK 0
 
+static int dsi_panel_power_off_force(struct dsi_panel *panel)
+{
+	int rc = 0;
 
+//	pr_info("[Disp]%s:DSI Power OFF\n",__func__);
+	pr_err("[Disp]%s:DSI Power OFF\n",__func__);
+
+	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
+		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
+
+	if (gpio_is_valid(panel->reset_config.reset_gpio) &&
+					!panel->reset_gpio_always_on)
+		gpio_set_value(panel->reset_config.reset_gpio, 0);
+
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP]%s: RESET=L\n", __func__);
+#endif /* KDISP_DEBUG */
+
+	if (gpio_is_valid(panel->reset_config.lcd_mode_sel_gpio))
+		gpio_set_value(panel->reset_config.lcd_mode_sel_gpio, 0);
+
+	if (gpio_is_valid(panel->panel_test_gpio)) {
+		rc = gpio_direction_input(panel->panel_test_gpio);
+		if (rc)
+			DSI_WARN("set dir for panel test gpio failed rc=%d\n",
+				 rc);
+	}
+
+	rc = dsi_panel_set_pinctrl_state(panel, false);
+	if (rc) {
+		DSI_ERR("[%s] failed set pinctrl state, rc=%d\n", panel->name,
+		       rc);
+	}
+
+	kdisp_pwr_vsn_onoff(0);
+	kdisp_pwr_vsp_onoff(0);
+
+	rc = dsi_pwr_enable_regulator(&panel->power_info, false);
+	if (rc)
+		DSI_ERR("[%s] failed to enable vregs, rc=%d\n",
+				panel->name, rc);
+
+	return rc;
+}
+
+#endif /* KCDISP_CUST */
 static int dsi_panel_power_on(struct dsi_panel *panel)
 {
 	int rc = 0;
+
+#ifdef KCDISP_CUST
+	pr_info("[Disp]%s\n",__func__);
+
+	if(kdisp_get_easywake_state() == KDISP_TOUCH_EASYWAKE){
+		if(kdisp_lpwg_force_pwr_onoff_enable()){
+			rc = dsi_panel_power_off_force(panel);
+			if (rc) {
+				DSI_ERR("[%s] panel power_Off failed, rc=%d\n", panel->name, rc);
+			}
+			pr_notice("[Disp]%s:DSI Power ON\n",__func__);
+		}else{
+			pr_notice("[Disp]%s skip_power_on\n",__func__);
+			if(kdisp_lpwg_lcd_reset_enable()){
+				rc = dsi_panel_reset(panel);
+				if (rc) {
+					pr_err("[Disp]%s failed to reset panel, rc=%d\n", panel->name, rc);
+				}
+			}
+			goto exit;
+		}
+	}
+#endif /* KCDISP_CUST */
 
 	rc = dsi_pwr_enable_regulator(&panel->power_info, true);
 	if (rc) {
@@ -350,6 +444,16 @@ static int dsi_panel_power_on(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to set pinctrl, rc=%d\n", panel->name, rc);
 		goto error_disable_vregs;
 	}
+
+	#ifdef KCDISP_CUST
+	kdisp_pwr_vsp_onoff(1);
+	kdisp_pwr_vsn_onoff(1);
+
+	if ((panel->lp11_init) && (panel->reset_config.kdisp_reset_after_lp11_init == true))
+	{
+		goto exit;
+	}
+	#endif //KCDISP_CUST
 
 	rc = dsi_panel_reset(panel);
 	if (rc) {
@@ -369,6 +473,11 @@ error_disable_gpio:
 	(void)dsi_panel_set_pinctrl_state(panel, false);
 
 error_disable_vregs:
+#ifdef KCDISP_CUST
+	kdisp_pwr_vsn_onoff(0);
+	kdisp_pwr_vsp_onoff(0);
+#endif /* KCDISP_CUST */
+
 	(void)dsi_pwr_enable_regulator(&panel->power_info, false);
 
 exit:
@@ -379,16 +488,35 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 {
 	int rc = 0;
 
+#ifdef KCDISP_CUST
+	pr_info("[Disp]%s\n",__func__);
+
+	if (kdisp_get_easywake_req()) {
+		pr_err("[Disp]%s skip_power_off\n",__func__);
+		kdisp_set_easywake_state(KDISP_TOUCH_EASYWAKE);
+		goto skip_power_off;
+	}
+#endif /* KCDISP_CUST */
+
 	if (panel->is_twm_en || panel->skip_panel_off) {
 		DSI_DEBUG("TWM Enabled, skip panel power off\n");
 		return rc;
 	}
+
 	if (gpio_is_valid(panel->reset_config.disp_en_gpio))
 		gpio_set_value(panel->reset_config.disp_en_gpio, 0);
+
+#ifdef KCDISP_CUST
+	usleep_range(1000,1100);
+#endif /* KCDISP_CUST */
 
 	if (gpio_is_valid(panel->reset_config.reset_gpio) &&
 					!panel->reset_gpio_always_on)
 		gpio_set_value(panel->reset_config.reset_gpio, 0);
+
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP]%s: RESET=L\n", __func__);
+#endif /* KDISP_DEBUG */
 
 	if (gpio_is_valid(panel->reset_config.lcd_mode_sel_gpio))
 		gpio_set_value(panel->reset_config.lcd_mode_sel_gpio, 0);
@@ -399,6 +527,11 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 			DSI_WARN("set dir for panel test gpio failed rc=%d\n",
 				 rc);
 	}
+
+#ifdef KCDISP_CUST
+	kdisp_pwr_vsn_onoff(0);
+	kdisp_pwr_vsp_onoff(0);
+#endif /* KCDISP_CUST */
 
 	rc = dsi_panel_set_pinctrl_state(panel, false);
 	if (rc) {
@@ -411,8 +544,37 @@ static int dsi_panel_power_off(struct dsi_panel *panel)
 		DSI_ERR("[%s] failed to enable vregs, rc=%d\n",
 				panel->name, rc);
 
+#ifdef KCDISP_CUST
+	kdisp_set_easywake_state(KDISP_TOUCH_NORMAL);
+	kdisp_set_refresh_recovery_state(0);
+
+skip_power_off:
+#endif /* KCDISP_CUST */
 	return rc;
 }
+
+#ifdef KDISP_DEBUG
+void kdisp_debug_log_output_dsi_cmd_tx(char *bp, int len)
+{
+	int i;
+	char logbuf[256];
+	char cmddata[7];
+	int count;
+
+	memset(logbuf, 0, sizeof(logbuf));
+	count = 0;
+
+	logbuf[0] = 0;
+	for (i = 0; i < len; i++) {
+		sprintf(cmddata, "0x%02X, ", bp[i]);
+		memcpy(&logbuf[count], cmddata, 6);
+		count += 6;
+	}
+
+	KCDISP_LOG_SEQ("[KCDISP]%s  %s\n", __func__, logbuf);
+}
+#endif /* KDISP_DEBUG */
+
 static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 				enum dsi_cmd_set_type type)
 {
@@ -450,6 +612,12 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 		if (type == DSI_CMD_SET_VID_TO_CMD_SWITCH)
 			cmds->msg.flags |= MIPI_DSI_MSG_ASYNC_OVERRIDE;
 
+#ifdef KDISP_DEBUG
+		if (kdisp_get_debug(KDISP_DEBUG_SEQ)) {
+			kdisp_debug_log_output_dsi_cmd_tx((char *)cmds->msg.tx_buf, cmds->msg.tx_len);
+		}
+#endif /* KDISP_DEBUG */
+
 		len = ops->transfer(panel->host, &cmds->msg);
 		if (len < 0) {
 			rc = len;
@@ -464,6 +632,14 @@ static int dsi_panel_tx_cmd_set(struct dsi_panel *panel,
 error:
 	return rc;
 }
+
+#ifdef KCDISP_CUST
+int kdisp_dsi_panel_tx_cmd_set(struct dsi_panel *panel,
+				enum dsi_cmd_set_type type)
+{
+	return dsi_panel_tx_cmd_set(panel,type);
+}
+#endif
 
 static int dsi_panel_pinctrl_deinit(struct dsi_panel *panel)
 {
@@ -557,6 +733,10 @@ static int dsi_panel_update_backlight(struct dsi_panel *panel,
 
 	if (panel->bl_config.bl_inverted_dbv)
 		bl_lvl = (((bl_lvl & 0xff) << 8) | (bl_lvl >> 8));
+
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s: set 0x%x to 0x51\n", __func__, bl_lvl);
+#endif /* KDISP_DEBUG */
 
 	rc = mipi_dsi_dcs_set_display_brightness(dsi, bl_lvl);
 	if (rc < 0)
@@ -1758,6 +1938,13 @@ const char *cmd_set_prop_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command",
 	"qcom,mdss-dsi-qsync-on-commands",
 	"qcom,mdss-dsi-qsync-off-commands",
+#ifdef KCDISP_CUST
+	"qcom,mdss-kc-test-write-command",
+	"kc,sre-mode-strong-command",
+	"kc,sre-mode-midium-command",
+	"kc,sre-mode-weak-command",
+	"kc,sre-mode-off-command",
+#endif
 };
 
 const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
@@ -1784,6 +1971,13 @@ const char *cmd_set_state_map[DSI_CMD_SET_MAX] = {
 	"qcom,mdss-dsi-post-mode-switch-on-command-state",
 	"qcom,mdss-dsi-qsync-on-commands-state",
 	"qcom,mdss-dsi-qsync-off-commands-state",
+#ifdef KCDISP_CUST
+	"qcom,mdss-kc-test-write-command-state",
+	"kc,sre-mode-strong-command-state",
+	"kc,sre-mode-midium-command-state",
+	"kc,sre-mode-weak-command-state",
+	"kc,sre-mode-off-command-state",
+#endif
 };
 
 int dsi_panel_get_cmd_pkt_count(const char *data, u32 length, u32 *cnt)
@@ -2298,6 +2492,9 @@ static int dsi_panel_parse_gpios(struct dsi_panel *panel)
 	if (!gpio_is_valid(panel->panel_test_gpio))
 		DSI_DEBUG("%s:%d panel test gpio not specified\n", __func__,
 			 __LINE__);
+#ifdef KCDISP_CUST
+	panel->reset_config.kdisp_reset_after_lp11_init = of_property_read_bool(utils->data, "kc,disp-reset-gpio-after-lp11-init");
+#endif //KCDISP_CUST
 
 error:
 	return rc;
@@ -3596,6 +3793,9 @@ struct dsi_panel *dsi_panel_get(struct device *parent,
 		goto error;
 	}
 
+#ifdef KCDISP_CUST
+	kc_lcm_platform_probe(panel);
+#endif	//KCDISP_CUST
 	panel->power_mode = SDE_MODE_DPMS_OFF;
 	drm_panel_init(&panel->drm_panel);
 	panel->drm_panel.dev = &panel->mipi_device.dev;
@@ -4197,13 +4397,25 @@ int dsi_panel_pre_prepare(struct dsi_panel *panel)
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+	
+#ifdef KCDISP_CUST
+	if(kdisp_get_panel_flag() == PANEL_NOT_FOUND){
+		pr_info("[kdisp]%s skip\n",__func__);
+		return 0;
+	}
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
 	/* If LP11_INIT is set, panel will be powered up during prepare() */
+#ifdef KCDISP_CUST
+	if ((panel->lp11_init) && (panel->reset_config.kdisp_reset_after_lp11_init == false))
+		goto error;
+#else
 	if (panel->lp11_init)
 		goto error;
-
+#endif	//KCDISP_CUST
+	
 	rc = dsi_panel_power_on(panel);
 	if (rc) {
 		DSI_ERR("[%s] panel power on failed, rc=%d\n", panel->name, rc);
@@ -4359,10 +4571,21 @@ int dsi_panel_prepare(struct dsi_panel *panel)
 		DSI_ERR("invalid params\n");
 		return -EINVAL;
 	}
+	
+#ifdef KCDISP_CUST
+	if(kdisp_get_panel_flag() == PANEL_NOT_FOUND){
+		pr_info("[kdisp]%s skip\n",__func__);
+		return 0;
+	}
+#endif
 
 	mutex_lock(&panel->panel_lock);
 
+#ifdef KCDISP_CUST
+	if ((panel->lp11_init) && (panel->reset_config.kdisp_reset_after_lp11_init == false)){
+#else
 	if (panel->lp11_init) {
+#endif	//KCDISP_CUST
 		rc = dsi_panel_power_on(panel);
 		if (rc) {
 			DSI_ERR("[%s] panel power on failed, rc=%d\n",
@@ -4370,6 +4593,15 @@ int dsi_panel_prepare(struct dsi_panel *panel)
 			goto error;
 		}
 	}
+#ifdef KCDISP_CUST
+	if ((panel->lp11_init == true ) && (panel->reset_config.kdisp_reset_after_lp11_init == true)){
+		rc = dsi_panel_reset(panel);
+		if (rc) {
+			DSI_ERR("[%s] failed to reset panel, rc=%d\n", panel->name, rc);
+			goto error;
+		}
+	}
+#endif	//KCDISP_CUST
 
 	rc = dsi_panel_tx_cmd_set(panel, DSI_CMD_SET_PRE_ON);
 	if (rc) {
@@ -4681,6 +4913,12 @@ int dsi_panel_enable(struct dsi_panel *panel)
 		       panel->name, rc);
 	else
 		panel->panel_initialized = true;
+	
+#ifdef KCDISP_CUST
+	pr_err("[disp]%s\n",__func__);
+	kdisp_sre_update();
+	kdisp_set_panel_state(1);
+#endif
 	mutex_unlock(&panel->panel_lock);
 	return rc;
 }
@@ -4747,6 +4985,11 @@ int dsi_panel_disable(struct dsi_panel *panel)
 		return rc;
 	}
 	mutex_lock(&panel->panel_lock);
+	
+#ifdef KCDISP_CUST
+	kdisp_set_panel_state(0);
+	kdisp_sre_off();
+#endif	//KCDISP_CUST
 
 	/* Avoid sending panel off commands when ESD recovery is underway */
 	if (!atomic_read(&panel->esd_recovery_pending)) {
@@ -4805,6 +5048,13 @@ error:
 int dsi_panel_post_unprepare(struct dsi_panel *panel)
 {
 	int rc = 0;
+	
+#ifdef KCDISP_CUST
+	if(kdisp_get_panel_flag() == PANEL_NOT_FOUND){
+		pr_info("[kdisp]%s skip\n",__func__);
+		return 0;
+	}
+#endif
 
 	if (!panel) {
 		DSI_ERR("invalid params\n");

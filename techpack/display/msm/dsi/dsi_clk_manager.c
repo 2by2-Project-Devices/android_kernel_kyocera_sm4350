@@ -3,6 +3,11 @@
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/of.h>
 #include <linux/delay.h>
@@ -10,6 +15,10 @@
 #include <linux/pm_runtime.h>
 #include "dsi_clk.h"
 #include "dsi_defs.h"
+
+#ifdef KDISP_DEBUG
+#include "../kyocera/kdisp_debug.h"
+#endif /* KDISP_DEBUG */
 
 struct dsi_core_clks {
 	struct dsi_core_clk_info clks;
@@ -628,6 +637,10 @@ static int dsi_display_link_clk_enable(struct dsi_link_clks *clks,
 	int i;
 	struct dsi_link_clks *clk, *m_clks;
 
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP] %s: LINK CLK enable l_type=%d\n", __func__, l_type);
+#endif /* KDISP_DEBUG */
+
 	/*
 	 * In case of split DSI usecases, the clock for master controller should
 	 * be enabled before the other controller. Master controller in the
@@ -735,6 +748,10 @@ static int dsi_display_link_clk_disable(struct dsi_link_clks *clks,
 	int rc = 0;
 	int i;
 	struct dsi_link_clks *clk, *m_clks;
+
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP] %s: LINK CLK disable l_type=%d\n", __func__, l_type);
+#endif /* KDISP_DEBUG */
 
 	/*
 	 * In case of split DSI usecases, clock for slave DSI controllers should

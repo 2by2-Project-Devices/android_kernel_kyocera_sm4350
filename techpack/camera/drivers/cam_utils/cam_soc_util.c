@@ -13,6 +13,7 @@
 #include "cam_debug_util.h"
 #include "cam_cx_ipeak.h"
 #include "cam_mem_mgr.h"
+#include "cam_cci_dev.h"
 
 static char supported_clk_info[256];
 
@@ -1226,6 +1227,95 @@ static int cam_soc_util_request_gpio_table(
 	return rc;
 }
 
+static int cam_soc_util_request_gpio_table_v2(
+	struct cam_hw_soc_info *soc_info, bool gpio_en)
+{
+	int rc                              = 0;
+	int i                               = 0;
+	uint8_t size                        = 0;
+	struct cam_soc_gpio_data *gpio_conf = NULL;
+	struct gpio *gpio_tbl               = NULL;
+	struct device_node *of_node         = NULL;
+	uint16_t *gpio_array                = NULL;
+
+	if (!soc_info || !soc_info->dev || !soc_info->dev->of_node) {
+		CAM_ERR(CAM_UTIL, "Invalid param");
+		return -EINVAL;
+	}
+
+	gpio_conf = soc_info->gpio_data;
+	if (!gpio_conf) {
+		CAM_ERR(CAM_UTIL, "No GPIO entry");
+		return -EINVAL;
+	}
+	if (gpio_conf->cam_gpio_common_tbl_size <= 0) {
+		CAM_ERR(CAM_UTIL, "gpio_common_tbl is empty");
+		return 0;
+	}
+
+	of_node = soc_info->dev->of_node;
+	size = gpio_conf->cam_gpio_req_tbl_size;
+	gpio_tbl = gpio_conf->cam_gpio_req_tbl;
+
+	if (gpio_en) {
+		if (!gpio_tbl || !size) {
+			CAM_INFO(CAM_UTIL, "Invalid gpio_tbl %pK / size %d", gpio_tbl, size);
+			gpio_array = kcalloc(gpio_conf->cam_gpio_common_tbl_size, sizeof(uint16_t), GFP_KERNEL);
+			if (!gpio_array) {
+				CAM_ERR(CAM_UTIL, "No mem error!");
+				rc = -ENOMEM;
+				goto exit;
+			}
+
+			for (i = 0; i < gpio_conf->cam_gpio_common_tbl_size; i++) {
+				gpio_array[i] = gpio_conf->cam_gpio_common_tbl[i].gpio;
+			}
+
+			rc = cam_soc_util_get_dt_gpio_req_tbl(of_node, gpio_conf, gpio_array,
+				gpio_conf->cam_gpio_common_tbl_size);
+			if (rc) {
+				CAM_ERR(CAM_UTIL, "get_dt_gpio_req_tbl error!");
+				rc = -ENOMEM;
+				goto exit;
+			}
+		}
+	} else {
+		if (!gpio_tbl || !size) {
+			CAM_INFO(CAM_UTIL, "gpio_tbl is empty!");
+			goto exit;
+		}
+	}
+
+	for (i = 0; i < size; i++) {
+		CAM_ERR(CAM_UTIL, "i=%d, gpio=%d dir=%ld, gpio_en=%d", i,
+			gpio_tbl[i].gpio, gpio_tbl[i].flags, gpio_en);
+	}
+
+	if (gpio_en) {
+		for (i = 0; i < size; i++) {
+			rc = gpio_request_one(gpio_tbl[i].gpio,
+				gpio_tbl[i].flags, gpio_tbl[i].label);
+			if (rc) {
+				/*
+				 * After GPIO request fails, contine to
+				 * apply new gpios, outout a error message
+				 * for driver bringup debug
+				 */
+				CAM_ERR(CAM_UTIL, "gpio %d:%s request fails",
+					gpio_tbl[i].gpio, gpio_tbl[i].label);
+			}
+		}
+	} else {
+		gpio_free_array(gpio_tbl, size);
+	}
+
+exit:
+	if (gpio_array)
+		kfree(gpio_array);
+	CAM_ERR(CAM_UTIL, "rc = %d", rc);
+	return rc;
+}
+
 static int cam_soc_util_get_dt_regulator_info
 	(struct cam_hw_soc_info *soc_info)
 {
@@ -1736,6 +1826,196 @@ unmap_base:
 	return rc;
 }
 
+int cam_soc_util_request_platform_resource_1part(
+	struct cam_hw_soc_info *soc_info,
+	irq_handler_t handler, void *irq_data)
+{
+	int i = 0, rc = 0;
+
+	if (!soc_info || !soc_info->dev) {
+		CAM_ERR(CAM_UTIL, "Invalid parameters");
+		return -EINVAL;
+	}
+
+	for (i = 0; i < soc_info->num_mem_block; i++) {
+		if (soc_info->reserve_mem) {
+			if (!request_mem_region(soc_info->mem_block[i]->start,
+				resource_size(soc_info->mem_block[i]),
+				soc_info->mem_block_name[i])){
+				CAM_ERR(CAM_UTIL,
+					"Error Mem region request Failed:%s",
+					soc_info->mem_block_name[i]);
+				rc = -ENOMEM;
+				goto unmap_base;
+			}
+		}
+		soc_info->reg_map[i].mem_base = ioremap(
+			soc_info->mem_block[i]->start,
+			resource_size(soc_info->mem_block[i]));
+		if (!soc_info->reg_map[i].mem_base) {
+			CAM_ERR(CAM_UTIL, "i= %d base NULL", i);
+			rc = -ENOMEM;
+			goto unmap_base;
+		}
+		soc_info->reg_map[i].mem_cam_base =
+			soc_info->mem_block_cam_base[i];
+		soc_info->reg_map[i].size =
+			resource_size(soc_info->mem_block[i]);
+		soc_info->num_reg_map++;
+	}
+
+	for (i = 0; i < soc_info->num_rgltr; i++) {
+		if (soc_info->rgltr_name[i] == NULL) {
+			CAM_ERR(CAM_UTIL, "can't find regulator name");
+			goto put_regulator;
+		}
+
+		rc = cam_soc_util_get_regulator(soc_info->dev,
+			&soc_info->rgltr[i],
+			soc_info->rgltr_name[i]);
+		if (rc)
+			goto put_regulator;
+	}
+
+	if (soc_info->irq_line) {
+		rc = devm_request_irq(soc_info->dev, soc_info->irq_line->start,
+			handler, IRQF_TRIGGER_RISING,
+			soc_info->irq_name, irq_data);
+		if (rc) {
+			CAM_ERR(CAM_UTIL, "irq request fail");
+			rc = -EBUSY;
+			goto put_regulator;
+		}
+		disable_irq(soc_info->irq_line->start);
+		soc_info->irq_data = irq_data;
+	}
+
+	/* Get Clock */
+	for (i = 0; i < soc_info->num_clk; i++) {
+		soc_info->clk[i] = clk_get(soc_info->dev,
+			soc_info->clk_name[i]);
+		if (!soc_info->clk[i]) {
+			CAM_ERR(CAM_UTIL, "get failed for %s",
+				soc_info->clk_name[i]);
+			rc = -ENOENT;
+			goto put_clk;
+		}
+	}
+
+	return rc;
+
+put_clk:
+	if (i == -1)
+		i = soc_info->num_clk;
+	for (i = i - 1; i >= 0; i--) {
+		if (soc_info->clk[i]) {
+			clk_put(soc_info->clk[i]);
+			soc_info->clk[i] = NULL;
+		}
+	}
+
+	if (soc_info->irq_line) {
+		disable_irq(soc_info->irq_line->start);
+		devm_free_irq(soc_info->dev,
+			soc_info->irq_line->start, irq_data);
+	}
+
+put_regulator:
+	if (i == -1)
+		i = soc_info->num_rgltr;
+	for (i = i - 1; i >= 0; i--) {
+		if (soc_info->rgltr[i]) {
+			regulator_disable(soc_info->rgltr[i]);
+			regulator_put(soc_info->rgltr[i]);
+			soc_info->rgltr[i] = NULL;
+		}
+	}
+
+unmap_base:
+	if (i == -1)
+		i = soc_info->num_reg_map;
+	for (i = i - 1; i >= 0; i--) {
+		if (soc_info->reserve_mem)
+			release_mem_region(soc_info->mem_block[i]->start,
+				resource_size(soc_info->mem_block[i]));
+		iounmap(soc_info->reg_map[i].mem_base);
+		soc_info->reg_map[i].mem_base = NULL;
+		soc_info->reg_map[i].size = 0;
+	}
+
+	return rc;
+}
+
+int cam_soc_util_resource_2part_set_flag(
+	struct cam_hw_soc_info *soc_info, bool flag)
+{
+	int rc = 0;
+
+	if (!soc_info) {
+		CAM_ERR(CAM_UTIL, "Invalid parameters");
+		return -EINVAL;
+	}
+
+	mutex_lock(&soc_info->gpio_mutex);
+	soc_info->is_2nd_part_req = flag;
+	mutex_unlock(&soc_info->gpio_mutex);
+
+	return rc;
+}
+
+int cam_soc_util_resource_2part_get_flag(
+	struct cam_hw_soc_info *soc_info, bool *flag)
+{
+	int rc = 0;
+
+	if (!soc_info|| !flag) {
+		CAM_ERR(CAM_UTIL, "Invalid parameters");
+		return -EINVAL;
+	}
+
+	mutex_lock(&soc_info->gpio_mutex);
+	*flag = soc_info->is_2nd_part_req;
+	mutex_unlock(&soc_info->gpio_mutex);
+
+	return rc;
+}
+
+int cam_soc_util_request_platform_resource_2part(
+	struct cam_hw_soc_info *soc_info,
+	irq_handler_t handler, void *irq_data)
+{
+	int rc = 0;
+
+	if (!soc_info || !soc_info->dev) {
+		CAM_ERR(CAM_UTIL, "Invalid parameters");
+		return -EINVAL;
+	}
+
+
+	rc = cam_soc_util_request_pinctrl(soc_info);
+	if (rc)
+		CAM_DBG(CAM_UTIL, "Failed in request pinctrl, rc=%d", rc);
+
+	rc = cam_soc_util_request_gpio_table_v2(soc_info, true);
+	if (rc) {
+		CAM_ERR(CAM_UTIL, "Failed in request gpio table, rc=%d", rc);
+		goto put_clk;
+	}
+
+	if (soc_info->clk_control_enable)
+		cam_soc_util_create_clk_lvl_debugfs(soc_info);
+
+	mutex_lock(&soc_info->gpio_mutex);
+	soc_info->is_2nd_part_req = true;
+	mutex_unlock(&soc_info->gpio_mutex);
+
+	return rc;
+
+put_clk:
+	return rc;
+}
+
+
 int cam_soc_util_release_platform_resource(struct cam_hw_soc_info *soc_info)
 {
 	int i;
@@ -1778,6 +2058,68 @@ int cam_soc_util_release_platform_resource(struct cam_hw_soc_info *soc_info)
 
 	if (soc_info->clk_control_enable)
 		cam_soc_util_remove_clk_lvl_debugfs(soc_info);
+
+	return 0;
+}
+
+int cam_soc_util_release_platform_resource_1part(struct cam_hw_soc_info *soc_info)
+{
+	int i;
+
+	if (!soc_info || !soc_info->dev) {
+		CAM_ERR(CAM_UTIL, "Invalid parameter");
+		return -EINVAL;
+	}
+
+	for (i = soc_info->num_clk - 1; i >= 0; i--) {
+		clk_put(soc_info->clk[i]);
+		soc_info->clk[i] = NULL;
+	}
+
+	for (i = soc_info->num_rgltr - 1; i >= 0; i--) {
+		if (soc_info->rgltr[i]) {
+			regulator_put(soc_info->rgltr[i]);
+			soc_info->rgltr[i] = NULL;
+		}
+	}
+
+	for (i = soc_info->num_reg_map - 1; i >= 0; i--) {
+		iounmap(soc_info->reg_map[i].mem_base);
+		soc_info->reg_map[i].mem_base = NULL;
+		soc_info->reg_map[i].size = 0;
+	}
+
+	if (soc_info->irq_line) {
+		disable_irq(soc_info->irq_line->start);
+		devm_free_irq(soc_info->dev,
+			soc_info->irq_line->start, soc_info->irq_data);
+	}
+
+	return 0;
+}
+
+int cam_soc_util_release_platform_resource_2part(struct cam_hw_soc_info *soc_info)
+{
+
+	if (!soc_info || !soc_info->dev) {
+		CAM_ERR(CAM_UTIL, "Invalid parameter");
+		return -EINVAL;
+	}
+
+
+	if (soc_info->pinctrl_info.pinctrl)
+		devm_pinctrl_put(soc_info->pinctrl_info.pinctrl);
+
+
+	/* release for gpio */
+	cam_soc_util_request_gpio_table(soc_info, false);
+
+	if (soc_info->clk_control_enable)
+		cam_soc_util_remove_clk_lvl_debugfs(soc_info);
+
+	mutex_lock(&soc_info->gpio_mutex);
+	soc_info->is_2nd_part_req = false;
+	mutex_unlock(&soc_info->gpio_mutex);
 
 	return 0;
 }

@@ -511,6 +511,7 @@ static int cam_flash_component_bind(struct device *dev,
 		fctrl->func_tbl.apply_setting = cam_flash_i2c_apply_setting;
 		fctrl->func_tbl.power_ops = cam_flash_i2c_power_ops;
 		fctrl->func_tbl.flush_req = cam_flash_i2c_flush_request;
+		fctrl->func_tbl.gpios_ops = cam_flash_i2c_gpios_ops;
 	} else {
 		/* PMIC Flash */
 		fctrl->func_tbl.parser = cam_flash_pmic_pkt_parser;

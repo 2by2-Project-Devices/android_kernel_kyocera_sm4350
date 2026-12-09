@@ -363,6 +363,7 @@ int msm_comm_vote_bus(struct msm_vidc_inst *inst)
 	u32 filled_len = 0;
 	u32 device_addr = 0;
 	int codec = 0;
+        msm_vidc_clock_voting = 384000000;
 
 	if (!inst || !inst->core) {
 		d_vpr_e("%s: Invalid args: %pK\n", __func__, inst);

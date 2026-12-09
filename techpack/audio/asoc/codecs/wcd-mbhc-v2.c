@@ -30,9 +30,83 @@
 struct mutex hphl_pa_lock;
 struct mutex hphr_pa_lock;
 
+/* GB1003A Start AUD_18_0004 */
+/* OHAGI Start AUD_18_0053 */
+#ifdef   CONFIG_KYOCERA_MSND
+struct wcd_mbhc *mbhc_bkup = NULL;
+
+void wcd_mbhc_set_dsp_loopback_start(void)
+{
+	pr_info("%s \n", __func__);
+
+	mbhc_bkup->kc_loopback_test = true;
+
+	return;
+}
+EXPORT_SYMBOL(wcd_mbhc_set_dsp_loopback_start);
+
+void wcd_mbhc_set_dsp_loopback_stop(void)
+{
+	pr_info("%s \n", __func__);
+
+	mbhc_bkup->kc_loopback_test = false;
+
+	return;
+}
+EXPORT_SYMBOL(wcd_mbhc_set_dsp_loopback_stop);
+#endif
+/* OHAGI End AUD_18_0053 */
+/* GB1003A End AUD_18_0004 */
+
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+static int jack_status = 0;
+
+int wcd_mbhc_get_jack_status(void){
+
+	return jack_status;
+}
+EXPORT_SYMBOL(wcd_mbhc_get_jack_status);
+
+static void wcd_mbhc_set_jack_status(int status, int mask)
+{
+	jack_status	&= ~mask;
+	status		&= mask;
+	jack_status	|= status;
+
+	return;
+}
+
+/* OHAGIA Start AUD_18_0110 */
+static int wcd_mbhc_jack_status_get(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	ucontrol->value.integer.value[0] = wcd_mbhc_get_jack_status();
+	pr_err("%s: wcd_mbhc_get_jack_status: %d\n", __func__, ucontrol->value.integer.value[0]);
+	return 0;
+}
+static int wcd_mbhc_jack_status_set(struct snd_kcontrol *kcontrol,
+		struct snd_ctl_elem_value *ucontrol)
+{
+	return 0;
+}
+static struct snd_kcontrol_new wcd_mbhc_jack_controls[] = {
+	SOC_SINGLE_EXT("MBHC JACK STATUS", SND_SOC_NOPM, 0, 1, 0,
+		wcd_mbhc_jack_status_get, wcd_mbhc_jack_status_set),
+};
+/* OHAGIA End AUD_18_0110 */
+
+#endif
+/* GB1003A End AUD_18_0008 */
+
 void wcd_mbhc_jack_report(struct wcd_mbhc *mbhc,
 			  struct snd_soc_jack *jack, int status, int mask)
 {
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	wcd_mbhc_set_jack_status( status, mask );
+#endif
+/* GB1003A End AUD_18_0008 */
 	snd_soc_jack_report(jack, status, mask);
 }
 EXPORT_SYMBOL(wcd_mbhc_jack_report);
@@ -232,8 +306,12 @@ static int wcd_event_notify(struct notifier_block *self, unsigned long val,
 			  mbhc->is_hs_recording);
 		break;
 	case WCD_EVENT_POST_MICBIAS_2_ON:
+/* GB1003A Start AUD_18_0008 */
+#ifndef CONFIG_KYOCERA_MSND
 		if (!mbhc->micbias_enable)
 			goto out_micb_en;
+#endif
+/* GB1003A End AUD_18_0008 */
 		if (mbhc->mbhc_cb->mbhc_common_micb_ctrl) {
 			mbhc->mbhc_cb->mbhc_common_micb_ctrl(component,
 					MBHC_COMMON_MICB_PRECHARGE,
@@ -253,7 +331,11 @@ static int wcd_event_notify(struct notifier_block *self, unsigned long val,
 			mbhc->mbhc_cb->mbhc_common_micb_ctrl(component,
 					MBHC_COMMON_MICB_PRECHARGE,
 					false);
+/* GB1003A Start AUD_18_0008 */
+#ifndef CONFIG_KYOCERA_MSND
 out_micb_en:
+#endif
+/* GB1003A End AUD_18_0008 */
 		/* Disable current source if micbias enabled */
 		if (mbhc->mbhc_cb->mbhc_micbias_control) {
 			WCD_MBHC_REG_READ(WCD_MBHC_FSM_EN, fsm_en);
@@ -357,22 +439,50 @@ out_micb_en:
 	case WCD_EVENT_PRE_HPHL_PA_ON:
 		set_bit(WCD_MBHC_EVENT_PA_HPHL, &mbhc->event_state);
 		/* check if micbias is enabled */
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+		if (micbias2) {
+			/* Disable cs, pullup & enable micbias */
+			wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_MB);
+		} else {
+			if (mbhc->current_plug != MBHC_PLUG_TYPE_NONE) {
+				/* Disable micbias, enable pullup & cs */
+				wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_PULLUP);
+			}
+		}
+#else
 		if (micbias2)
 			/* Disable cs, pullup & enable micbias */
 			wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_MB);
 		else
 			/* Disable micbias, enable pullup & cs */
 			wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_PULLUP);
+#endif
+/* GB1003A End AUD_18_0008 */
 		break;
 	case WCD_EVENT_PRE_HPHR_PA_ON:
 		set_bit(WCD_MBHC_EVENT_PA_HPHR, &mbhc->event_state);
 		/* check if micbias is enabled */
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+		if (micbias2) {
+			/* Disable cs, pullup & enable micbias */
+			wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_MB);
+		} else {
+			if (mbhc->current_plug != MBHC_PLUG_TYPE_NONE) {
+				/* Disable micbias, enable pullup & cs */
+				wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_PULLUP);
+			}
+		}
+#else
 		if (micbias2)
 			/* Disable cs, pullup & enable micbias */
 			wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_MB);
 		else
 			/* Disable micbias, enable pullup & cs */
 			wcd_enable_curr_micbias(mbhc, WCD_MBHC_EN_PULLUP);
+#endif
+/* GB1003A End AUD_18_0008 */
 		break;
 	case WCD_EVENT_OCP_OFF:
 		mbhc->mbhc_cb->irq_control(mbhc->component,
@@ -604,10 +714,19 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 
 		mbhc->hph_type = WCD_MBHC_HPH_NONE;
 		mbhc->zl = mbhc->zr = 0;
-		pr_debug("%s: Reporting removal %d(%x)\n", __func__,
+		pr_info("%s: Reporting removal %d(%x)\n", __func__,
 			 jack_type, mbhc->hph_status);
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+		if((mbhc->current_plug == MBHC_PLUG_TYPE_HEADPHONE) || (mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET)) {
+			wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
+					mbhc->hph_status, WCD_MBHC_JACK_MASK);
+		}
+#else
 		wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
 				mbhc->hph_status, WCD_MBHC_JACK_MASK);
+#endif
+/* GB1003A End AUD_18_0008 */
 		wcd_mbhc_set_and_turnoff_hph_padac(mbhc);
 #if IS_ENABLED(CONFIG_AUDIO_QGKI)
 		hphrocp_off_report(mbhc, SND_JACK_OC_HPHR);
@@ -621,10 +740,16 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 		 * Headphone to headset shouldn't report headphone
 		 * removal.
 		 */
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+		if (mbhc->hph_status && mbhc->hph_status != jack_type) {
+#else
 		if (mbhc->mbhc_cfg->detect_extn_cable &&
 		    (mbhc->current_plug == MBHC_PLUG_TYPE_HIGH_HPH ||
 		    jack_type == SND_JACK_LINEOUT) &&
 		    (mbhc->hph_status && mbhc->hph_status != jack_type)) {
+#endif
+/* GB1003A End AUD_18_0008 */
 
 			if (mbhc->micbias_enable &&
 			    mbhc->hph_status == SND_JACK_HEADSET) {
@@ -646,12 +771,25 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 			}
 			mbhc->hph_type = WCD_MBHC_HPH_NONE;
 			mbhc->zl = mbhc->zr = 0;
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+			if((mbhc->current_plug == MBHC_PLUG_TYPE_HEADPHONE) || (mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET)) {
+				if (!mbhc->force_linein) {
+					pr_info("%s: Reporting removal (%x)\n",
+						 __func__, mbhc->hph_status);
+					wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
+						0, WCD_MBHC_JACK_MASK);
+				}
+			}
+#else
 			if (!mbhc->force_linein) {
 				pr_debug("%s: Reporting removal (%x)\n",
 					 __func__, mbhc->hph_status);
 				wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
 					0, WCD_MBHC_JACK_MASK);
 			}
+#endif
+/* GB1003A End AUD_18_0008 */
 			if (mbhc->hph_status == SND_JACK_LINEOUT) {
 
 				pr_debug("%s: Enable micbias\n", __func__);
@@ -660,6 +798,11 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 				pr_debug("%s: set up elec removal detection\n",
 					  __func__);
 				usleep_range(200, 210);
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+			if (mbhc->mbhc_cfg->enable_hs_detect_under_water)
+#endif
+/* GB1003A End AUD_18_0008 */
 				wcd_mbhc_hs_elec_irq(mbhc,
 						     WCD_MBHC_ELEC_HS_REM,
 						     true);
@@ -688,6 +831,14 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 		else if (jack_type == SND_JACK_HEADSET) {
 			mbhc->current_plug = MBHC_PLUG_TYPE_HEADSET;
 			mbhc->jiffies_atreport = jiffies;
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+			if(mbhc->mbhc_cfg->hs_mic_bias_always_on == true) {
+				pr_debug("%s: MIC Bias always ON\n", __func__);
+				mbhc->micbias_enable = true;
+			}
+#endif
+/* GB1003A End AUD_18_0008 */
 		} else if (jack_type == SND_JACK_LINEOUT)
 			mbhc->current_plug = MBHC_PLUG_TYPE_HIGH_HPH;
 		else {
@@ -766,11 +917,21 @@ void wcd_mbhc_report_plug(struct wcd_mbhc *mbhc, int insertion,
 		    mbhc->mbhc_cb->mbhc_micb_ramp_control)
 			mbhc->mbhc_cb->mbhc_micb_ramp_control(component, false);
 
-		pr_debug("%s: Reporting insertion %d(%x)\n", __func__,
+		pr_info("%s: Reporting insertion %d(%x)\n", __func__,
 			 jack_type, mbhc->hph_status);
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+		if((mbhc->current_plug == MBHC_PLUG_TYPE_HEADPHONE) || (mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET)) {
+			wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
+							(mbhc->hph_status | SND_JACK_MECHANICAL),
+							WCD_MBHC_JACK_MASK);
+		}
+#else
 		wcd_mbhc_jack_report(mbhc, &mbhc->headset_jack,
 				    (mbhc->hph_status | SND_JACK_MECHANICAL),
 				    WCD_MBHC_JACK_MASK);
+#endif
+/* GB1003A End AUD_18_0008 */
 		wcd_mbhc_clr_and_turnon_hph_padac(mbhc);
 	}
 	pr_debug("%s: leave hph_status %x\n", __func__, mbhc->hph_status);
@@ -967,6 +1128,20 @@ static void wcd_mbhc_swch_irq_handler(struct wcd_mbhc *mbhc)
 	if ((mbhc->current_plug == MBHC_PLUG_TYPE_NONE) &&
 	    detection_type) {
 
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_BTN_ISRC_CTL, 0);
+		WCD_MBHC_REG_UPDATE_BITS(WCD_MBHC_FSM_EN, 0);
+#endif
+/* GB1003A End AUD_18_0008 */
+
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+		if (!mbhc->mbhc_cfg->usb_hs_type)
+			msleep(500);
+#endif
+/* GB1003A End AUD_18_0008 */
+
 		/* If moisture is present, then enable polling, disable
 		 * moisture detection and wait for interrupt
 		 */
@@ -1127,6 +1302,15 @@ int wcd_mbhc_get_button_mask(struct wcd_mbhc *mbhc)
 	case 1:
 		mask = SND_JACK_BTN_1;
 		break;
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	case 2:
+	case 3:
+	case 4:
+	case 5:
+		mask = SND_JACK_BTN_2;
+		break;
+#else
 	case 2:
 		mask = SND_JACK_BTN_2;
 		break;
@@ -1139,6 +1323,8 @@ int wcd_mbhc_get_button_mask(struct wcd_mbhc *mbhc)
 	case 5:
 		mask = SND_JACK_BTN_5;
 		break;
+#endif
+/* GB1003A End AUD_18_0008 */
 	default:
 		break;
 	}
@@ -1159,12 +1345,32 @@ static void wcd_btn_lpress_fn(struct work_struct *work)
 	mbhc = container_of(dwork, struct wcd_mbhc, mbhc_btn_dwork);
 
 	WCD_MBHC_REG_READ(WCD_MBHC_BTN_RESULT, btn_result);
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	if (mbhc->mbhc_cfg->hs_detect_plug_time == 2000) {
+		if ((mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET) && mbhc->hs_detect_work_stop) {
+			pr_debug("%s: Reporting long button press event, btn_result: %d\n",
+				 __func__, btn_result);
+			wcd_mbhc_jack_report(mbhc, &mbhc->button_jack,
+					mbhc->buttons_pressed, mbhc->buttons_pressed);
+		}
+	} else {
+		if (mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET) {
+			pr_debug("%s: Reporting long button press event, btn_result: %d\n",
+				 __func__, btn_result);
+			wcd_mbhc_jack_report(mbhc, &mbhc->button_jack,
+					mbhc->buttons_pressed, mbhc->buttons_pressed);
+		}
+	}
+#else
 	if (mbhc->current_plug == MBHC_PLUG_TYPE_HEADSET) {
 		pr_debug("%s: Reporting long button press event, btn_result: %d\n",
 			 __func__, btn_result);
 		wcd_mbhc_jack_report(mbhc, &mbhc->button_jack,
 				mbhc->buttons_pressed, mbhc->buttons_pressed);
 	}
+#endif
+/* GB1003A End AUD_18_0008 */
 	pr_debug("%s: leave\n", __func__);
 	mbhc->mbhc_cb->lock_sleep(mbhc, false);
 }
@@ -1234,7 +1440,13 @@ static irqreturn_t wcd_mbhc_btn_press_handler(int irq, void *data)
 	mbhc->buttons_pressed |= mask;
 	mbhc->mbhc_cb->lock_sleep(mbhc, true);
 	if (schedule_delayed_work(&mbhc->mbhc_btn_dwork,
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+				msecs_to_jiffies(80)) == 0) {
+#else
 				msecs_to_jiffies(400)) == 0) {
+#endif
+/* GB1003A End AUD_18_0008 */
 		WARN(1, "Button pressed twice without release event\n");
 		mbhc->mbhc_cb->lock_sleep(mbhc, false);
 	}
@@ -1657,6 +1869,11 @@ int wcd_mbhc_start(struct wcd_mbhc *mbhc, struct wcd_mbhc_config *mbhc_cfg)
 	if (!mbhc || !mbhc_cfg)
 		return -EINVAL;
 
+/* GB1003A AUD_18_0004 */
+#ifdef   CONFIG_KYOCERA_MSND
+	mbhc_bkup = mbhc;
+#endif
+
 	component = mbhc->component;
 	card = component->card;
 
@@ -1845,6 +2062,11 @@ int wcd_mbhc_init(struct wcd_mbhc *mbhc, struct snd_soc_component *component,
 	mbhc->swap_thr = GND_MIC_SWAP_THRESHOLD;
 	mbhc->hphl_cross_conn_thr = HPHL_CROSS_CONN_THRESHOLD;
 	mbhc->hphr_cross_conn_thr = HPHR_CROSS_CONN_THRESHOLD;
+/* OHAGI Start AUD_18_0053 */
+#ifdef   CONFIG_KYOCERA_MSND
+	mbhc->kc_loopback_test = false;
+#endif
+/* OHAGI End AUD_18_0053 */
 
 	if (mbhc->intr_ids == NULL) {
 		pr_err("%s: Interrupt mapping not provided\n", __func__);
@@ -2011,6 +2233,13 @@ int wcd_mbhc_init(struct wcd_mbhc *mbhc, struct snd_soc_component *component,
 		       mbhc->intr_ids->hph_right_ocp);
 		goto err_hphr_ocp_irq;
 	}
+
+	/* OHAGIA Start AUD_18_0110 */
+#ifdef CONFIG_KYOCERA_MSND
+	snd_soc_add_component_controls(component, wcd_mbhc_jack_controls,
+									ARRAY_SIZE(wcd_mbhc_jack_controls));
+#endif
+	/* OHAGIA End AUD_18_0110 */
 
 	mbhc->deinit_in_progress = false;
 	pr_debug("%s: leave ret %d\n", __func__, ret);

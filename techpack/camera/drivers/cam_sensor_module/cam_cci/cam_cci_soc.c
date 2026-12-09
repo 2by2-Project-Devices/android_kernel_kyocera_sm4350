@@ -6,6 +6,8 @@
 #include "cam_cci_dev.h"
 #include "cam_cci_core.h"
 
+#define SOCID_STRAIT 507
+
 static int cam_cci_init_master(struct cci_device *cci_dev,
 	enum cci_i2c_master_t master)
 {
@@ -86,13 +88,15 @@ int cam_cci_init(struct v4l2_subdev *sd,
 	struct cam_cci_ctrl *c_ctrl)
 {
 	uint8_t i = 0;
-	int32_t rc = 0;
+	int32_t rc = 0, ret = 0;
 	struct cci_device *cci_dev;
 	enum cci_i2c_master_t master = c_ctrl->cci_info->cci_i2c_master;
 	struct cam_ahb_vote ahb_vote;
 	struct cam_axi_vote axi_vote = {0};
 	struct cam_hw_soc_info *soc_info = NULL;
 	void __iomem *base = NULL;
+	bool is_2nd_part_req = false;
+	bool flag = true;
 
 	cci_dev = v4l2_get_subdevdata(sd);
 	if (!cci_dev || !c_ctrl) {
@@ -104,6 +108,20 @@ int cam_cci_init(struct v4l2_subdev *sd,
 	}
 
 	soc_info = &cci_dev->soc_info;
+
+	mutex_lock(&soc_info->gpio_mutex);
+	is_2nd_part_req = soc_info->is_2nd_part_req;
+	mutex_unlock(&soc_info->gpio_mutex);
+	if ((SOCID_STRAIT == soc_info->soc_id) && (false == is_2nd_part_req)) {
+		CAM_ERR(CAM_CCI, "%s %d", __func__, __LINE__);
+		rc = cam_soc_util_request_platform_resource_2part(soc_info,
+			cam_cci_irq, cci_dev);
+		if (rc < 0) {
+			CAM_ERR(CAM_CCI, "requesting platform resources failed:%d", rc);
+			return -EINVAL;
+		}
+	}
+
 	base = soc_info->reg_map[0].mem_base;
 
 	if (!soc_info || !base) {
@@ -111,18 +129,19 @@ int cam_cci_init(struct v4l2_subdev *sd,
 			"failed: invalid params soc_info:%pK, base:%pK",
 			soc_info, base);
 		rc = -EINVAL;
-		return rc;
+		goto exit;
 	}
 
 	if (master >= MASTER_MAX || master < 0) {
 		CAM_ERR(CAM_CCI, "Incorrect Master: %d", master);
-		return -EINVAL;
+		rc = -EINVAL;
+		goto exit;
 	}
 
 	if (!cci_dev->write_wq[master]) {
 		CAM_ERR(CAM_CCI, "Null memory for write wq[:%d]", master);
 		rc = -ENOMEM;
-		return rc;
+		goto exit;
 	}
 
 	if (cci_dev->ref_count++) {
@@ -131,6 +150,7 @@ int cam_cci_init(struct v4l2_subdev *sd,
 			CAM_ERR(CAM_CCI, "Failed to init: Master: %d: rc: %d",
 				master, rc);
 			cci_dev->ref_count--;
+			goto exit;
 		}
 		CAM_DBG(CAM_CCI, "ref_count %d, master: %d",
 			cci_dev->ref_count, master);
@@ -149,7 +169,7 @@ int cam_cci_init(struct v4l2_subdev *sd,
 	rc = cam_cpas_start(cci_dev->cpas_handle, &ahb_vote, &axi_vote);
 	if (rc) {
 		CAM_ERR(CAM_CCI, "CPAS start failed rc= %d", rc);
-		return rc;
+		goto exit;
 	}
 
 	cam_cci_get_clk_rates(cci_dev, c_ctrl);
@@ -203,6 +223,25 @@ platform_enable_failed:
 	cci_dev->ref_count--;
 	cam_cpas_stop(cci_dev->cpas_handle);
 
+exit:
+	if (soc_info) {
+		ret = cam_soc_util_resource_2part_get_flag(soc_info, &flag);
+		if (0 == ret) {
+			if (true == flag) {
+				ret = cam_soc_util_release_platform_resource_2part(soc_info);
+				if (ret) {
+					CAM_ERR(CAM_CCI, "release_platform_resource_2part error (%d)", ret);
+				} else {
+					CAM_INFO(CAM_CCI, "2part resource has been released successfully");
+				}
+			} else {
+				CAM_INFO(CAM_CCI, "2part resource has been released or not requested");
+			}
+		} else {
+			CAM_ERR(CAM_CCI, "2part_get_flag error (%d)", ret);
+		}
+	}
+
 	return rc;
 }
 
@@ -211,7 +250,12 @@ void cam_cci_soc_remove(struct platform_device *pdev,
 {
 	struct cam_hw_soc_info *soc_info = &cci_dev->soc_info;
 
-	cam_soc_util_release_platform_resource(soc_info);
+	if (SOCID_STRAIT == soc_info->soc_id) {
+		cam_soc_util_release_platform_resource_1part(soc_info);
+	} else {
+		cam_soc_util_release_platform_resource(soc_info);
+	}
+
 }
 
 static void cam_cci_init_cci_params(struct cci_device *new_cci_dev)
@@ -368,6 +412,11 @@ int cam_cci_parse_dt_info(struct platform_device *pdev,
 	struct cam_hw_soc_info *soc_info =
 		&new_cci_dev->soc_info;
 
+	if (!pdev || !new_cci_dev) {
+		CAM_ERR(CAM_CCI, "invalid parameter failed");
+		return -EINVAL;
+	}
+
 	rc = cam_soc_util_get_dt_properties(soc_info);
 	if (rc < 0) {
 		CAM_ERR(CAM_CCI, "Parsing DT data failed:%d", rc);
@@ -376,12 +425,34 @@ int cam_cci_parse_dt_info(struct platform_device *pdev,
 
 	new_cci_dev->ref_count = 0;
 
-	rc = cam_soc_util_request_platform_resource(soc_info,
-		cam_cci_irq, new_cci_dev);
+	mutex_init(&(soc_info->gpio_mutex));
+	mutex_lock(&soc_info->gpio_mutex);
+	soc_info->is_2nd_part_req = false;
+	mutex_unlock(&soc_info->gpio_mutex);
+	if (of_find_property(pdev->dev.of_node, "kc,soc_id", NULL)) {
+		rc = of_property_read_u32(pdev->dev.of_node, "kc,soc_id", &soc_info->soc_id);
+		if (rc < 0) {
+			soc_info->soc_id = -1;
+			rc = 0;
+			CAM_ERR(CAM_CCI, "kc,soc_id %d, rc %d", soc_info->soc_id, rc);
+		}
+	}
+	CAM_ERR(CAM_CCI, "kc,soc_id %d", soc_info->soc_id);
+	if (SOCID_STRAIT == soc_info->soc_id) {
+		CAM_ERR(CAM_CCI, "%s %d", __func__, __LINE__);
+		rc = cam_soc_util_request_platform_resource_1part(soc_info,
+			cam_cci_irq, new_cci_dev);
+
+	} else {
+		CAM_ERR(CAM_CCI, "%s %d", __func__, __LINE__);
+		rc = cam_soc_util_request_platform_resource(soc_info,
+			cam_cci_irq, new_cci_dev);
+	}
 	if (rc < 0) {
 		CAM_ERR(CAM_CCI, "requesting platform resources failed:%d", rc);
 		return -EINVAL;
 	}
+
 	new_cci_dev->v4l2_dev_str.pdev = pdev;
 	cam_cci_init_cci_params(new_cci_dev);
 	cam_cci_init_clk_params(new_cci_dev);
@@ -400,6 +471,7 @@ int cam_cci_soc_release(struct cci_device *cci_dev,
 	enum cci_i2c_master_t master)
 {
 	uint8_t i = 0, rc = 0;
+	bool is_2nd_part_req = false;
 	struct cam_hw_soc_info *soc_info = &cci_dev->soc_info;
 
 	if (!cci_dev->ref_count || cci_dev->cci_state != CCI_STATE_ENABLED ||
@@ -434,6 +506,17 @@ int cam_cci_soc_release(struct cci_device *cci_dev,
 		CAM_ERR(CAM_CCI, "platform resources disable failed, rc=%d",
 			rc);
 		return rc;
+	}
+
+	mutex_lock(&soc_info->gpio_mutex);
+	is_2nd_part_req = soc_info->is_2nd_part_req;
+	mutex_unlock(&soc_info->gpio_mutex);
+	if ((SOCID_STRAIT == soc_info->soc_id) && (true == is_2nd_part_req)) {
+	    CAM_ERR(CAM_CCI, "%s %d", __func__, __LINE__);
+		rc = cam_soc_util_release_platform_resource_2part(soc_info);
+		if (rc) {
+			CAM_ERR(CAM_CCI, "platform resources disable failed, rc=%d", rc);
+		}
 	}
 
 	cci_dev->cci_state = CCI_STATE_DISABLED;

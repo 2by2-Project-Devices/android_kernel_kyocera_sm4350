@@ -220,7 +220,9 @@ struct cam_hw_soc_info {
 	bool                            clk_control_enable;
 	bool                            cam_cx_ipeak_enable;
 	int32_t                         cam_cx_ipeak_bit;
-
+	struct mutex                    gpio_mutex;
+	bool                            is_2nd_part_req;
+	int32_t                         soc_id;
 	void                           *soc_private;
 };
 
@@ -352,6 +354,18 @@ int cam_soc_util_request_platform_resource(struct cam_hw_soc_info *soc_info,
  * @return:             Success or failure
  */
 int cam_soc_util_release_platform_resource(struct cam_hw_soc_info *soc_info);
+
+int cam_soc_util_request_platform_resource_1part(struct cam_hw_soc_info *soc_info,
+	irq_handler_t handler, void *irq_data);
+int cam_soc_util_release_platform_resource_1part(struct cam_hw_soc_info *soc_info);
+
+int cam_soc_util_request_platform_resource_2part(struct cam_hw_soc_info *soc_info,
+	irq_handler_t handler, void *irq_data);
+int cam_soc_util_release_platform_resource_2part(struct cam_hw_soc_info *soc_info);
+
+int cam_soc_util_resource_2part_set_flag(struct cam_hw_soc_info *soc_info, bool flag);
+
+int cam_soc_util_resource_2part_get_flag(struct cam_hw_soc_info *soc_info, bool *flag);
 
 /**
  * cam_soc_util_enable_platform_resource()

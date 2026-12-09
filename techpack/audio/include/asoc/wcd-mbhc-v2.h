@@ -437,6 +437,14 @@ struct wcd_mbhc_config {
 	bool enable_anc_mic_detect;
 	u32 enable_usbc_analog;
 	bool moisture_duty_cycle_en;
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	u32 hs_detect_plug_time;
+	bool enable_hs_detect_under_water;
+	bool usb_hs_type;
+	bool hs_mic_bias_always_on;
+#endif
+/* GB1003A End AUD_18_0008 */
 };
 
 struct wcd_mbhc_intr {
@@ -619,6 +627,12 @@ struct wcd_mbhc {
 	bool force_linein;
 	struct device_node *fsa_np;
 	struct notifier_block fsa_nb;
+
+/* OHAGI Start AUD_18_0053 */
+#ifdef   CONFIG_KYOCERA_MSND
+	bool kc_loopback_test;
+#endif
+/* OHAGI End AUD_18_0053 */
 };
 
 void wcd_mbhc_find_plug_and_report(struct wcd_mbhc *mbhc,

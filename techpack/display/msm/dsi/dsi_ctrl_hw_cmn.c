@@ -3,6 +3,11 @@
  * Copyright (c) 2015-2021, The Linux Foundation. All rights reserved.
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/delay.h>
 #include <linux/iopoll.h>
@@ -16,6 +21,10 @@
 #include "sde_dbg.h"
 #include "sde_dsc_helper.h"
 #include "sde_vdc_helper.h"
+
+//#ifdef KDISP_DEBUG
+#include "../kyocera/kdisp_debug.h"
+//#endif /* KDISP_DEBUG */
 
 #define MMSS_MISC_CLAMP_REG_OFF           0x0014
 #define DSI_CTRL_DYNAMIC_FORCE_ON         (0x23F|BIT(8)|BIT(9)|BIT(11)|BIT(21))
@@ -104,6 +113,17 @@ static void dsi_setup_trigger_controls(struct dsi_ctrl_hw *ctrl,
 	DSI_W32(ctrl, DSI_TRIG_CTRL, reg);
 }
 
+#ifdef KDISP_DEBUG
+static void kdisp_debug_log_output_dsictrl_reg(struct dsi_ctrl_hw *ctrl)
+{
+	u32 data;
+
+	/* DSI PHY timings */
+	data = DSI_R32(ctrl, DSI_CLKOUT_TIMING_CTRL);
+	KCDISP_LOG_SEQ("[KCDISP] %s: DSI_CLKOUT_TIMING_CTRL=%x\n", __func__, data);
+}
+#endif /* KDISP_DEBUG */
+
 /**
  * dsi_ctrl_hw_cmn_host_setup() - setup dsi host configuration
  * @ctrl:             Pointer to the controller host hardware.
@@ -149,6 +169,10 @@ void dsi_ctrl_hw_cmn_host_setup(struct dsi_ctrl_hw *ctrl,
 	if (ctrl->phy_isolation_enabled)
 		DSI_W32(ctrl, DSI_DEBUG_CTRL, BIT(28));
 	DSI_CTRL_HW_DBG(ctrl, "Host configuration complete\n");
+
+#ifdef KDISP_DEBUG
+	kdisp_debug_log_output_dsictrl_reg(ctrl);
+#endif /* KDISP_DEBUG */
 }
 
 /**
@@ -654,6 +678,10 @@ void dsi_ctrl_hw_cmn_cmd_engine_setup(struct dsi_ctrl_hw *ctrl,
 void dsi_ctrl_hw_cmn_video_engine_en(struct dsi_ctrl_hw *ctrl, bool on)
 {
 	u32 reg = 0;
+
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s: Video engine %d\n", __func__, on);
+#endif /* KDISP_DEBUG */
 
 	/* Set/Clear VIDEO_MODE_EN bit */
 	reg = DSI_R32(ctrl, DSI_CTRL);

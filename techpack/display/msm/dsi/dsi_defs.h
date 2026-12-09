@@ -3,6 +3,10 @@
  * Copyright (c) 2023 Qualcomm Innovation Center, Inc. All rights reserved
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #ifndef _DSI_DEFS_H_
 #define _DSI_DEFS_H_
@@ -31,6 +35,9 @@
 								##__VA_ARGS__)
 #define DSI_DEBUG(fmt, ...)	DRM_DEV_DEBUG(NULL, "[msm-dsi-debug]: "fmt, \
 								##__VA_ARGS__)
+								
+#define KCDISP_CUST
+
 /**
  * enum dsi_pixel_format - DSI pixel formats
  * @DSI_PIXEL_FORMAT_RGB565:
@@ -289,6 +296,13 @@ enum dsi_cmd_set_type {
 	DSI_CMD_SET_POST_TIMING_SWITCH,
 	DSI_CMD_SET_QSYNC_ON,
 	DSI_CMD_SET_QSYNC_OFF,
+#ifdef KCDISP_CUST
+	KC_DISP_CMD,
+	KDISP_DSI_CMD_SRE_STRONG,
+	KDISP_DSI_CMD_SRE_MEDIUM,
+	KDISP_DSI_CMD_SRE_WEEK,
+	KDISP_DSI_CMD_SRE_OFF,
+#endif	//KCDISP_CUST
 	DSI_CMD_SET_MAX
 };
 

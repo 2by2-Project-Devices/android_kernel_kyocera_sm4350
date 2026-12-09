@@ -3,6 +3,10 @@
  * Copyright (c) 2022 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2015-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #ifndef _DSI_DISPLAY_H_
 #define _DSI_DISPLAY_H_
@@ -20,6 +24,8 @@
 #include "dsi_ctrl.h"
 #include "dsi_phy.h"
 #include "dsi_panel.h"
+
+#define KCDISP_CUST
 
 #define MAX_DSI_CTRLS_PER_DISPLAY             2
 #define DSI_CLIENT_NAME_SIZE		20
@@ -834,5 +840,9 @@ int dsi_display_ctrl_vreg_on(struct dsi_display *display);
  * Return: Zero on Success
  */
 int dsi_display_ctrl_vreg_off(struct dsi_display *display);
+
+#ifdef KCDISP_CUST
+int kc_dsi_display_status_reg_read(struct dsi_display *display);
+#endif
 
 #endif /* _DSI_DISPLAY_H_ */

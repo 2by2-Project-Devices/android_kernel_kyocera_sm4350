@@ -73,7 +73,13 @@
 #define CODEC_EXT_CLK_RATE          9600000
 #define ADSP_STATE_READY_TIMEOUT_MS 3000
 #define DEV_NAME_STR_LEN            32
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+#define WCD_MBHC_HS_V_MAX           1700
+#else
 #define WCD_MBHC_HS_V_MAX           1600
+#endif
+/* GB1003A End AUD_18_0008 */
 
 #define TDM_CHANNEL_MAX		8
 #define DEV_NAME_STR_LEN	32
@@ -577,6 +583,12 @@ static char const *bt_sample_rate_tx_text[] = {"KHZ_8", "KHZ_16",
 					"KHZ_88P2", "KHZ_96"};
 static const char *const afe_loopback_tx_ch_text[] = {"One", "Two"};
 
+/* GB1003A Start AUD_18_0004 */
+#ifdef CONFIG_KYOCERA_MSND
+static struct device_node *kc_of_node;
+#endif
+/* GB1003A End AUD_18_0004 */
+
 static SOC_ENUM_SINGLE_EXT_DECL(usb_rx_sample_rate, usb_sample_rate_text);
 static SOC_ENUM_SINGLE_EXT_DECL(usb_tx_sample_rate, usb_sample_rate_text);
 static SOC_ENUM_SINGLE_EXT_DECL(usb_rx_format, bit_format_text);
@@ -734,10 +746,27 @@ static struct wcd_mbhc_config wcd_mbhc_cfg = {
 	.mono_stero_detection = false,
 	.swap_gnd_mic = NULL,
 	.hs_ext_micbias = true,
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	.hs_detect_plug_time = 1000,
+	.enable_hs_detect_under_water = false,
+	.usb_hs_type = false,
+	.hs_mic_bias_always_on = false,
+#endif
+/* GB1003A End AUD_18_0008 */
+/* GB1003C Start AUD_18_0005 */
+#ifdef CONFIG_KYOCERA_MSND
+	.key_code[0] = KEY_MEDIA,
+	.key_code[1] = KEY_VOLUMEUP,
+	.key_code[2] = KEY_VOLUMEDOWN,
+	.key_code[3] = 0,
+#else
 	.key_code[0] = KEY_MEDIA,
 	.key_code[1] = KEY_VOICECOMMAND,
 	.key_code[2] = KEY_VOLUMEUP,
 	.key_code[3] = KEY_VOLUMEDOWN,
+#endif
+/* GB1003C End AUD_18_0005 */
 	.key_code[4] = 0,
 	.key_code[5] = 0,
 	.key_code[6] = 0,
@@ -4744,6 +4773,13 @@ static void *def_wcd_mbhc_cal(void)
 	void *wcd_mbhc_cal;
 	struct wcd_mbhc_btn_detect_cfg *btn_cfg;
 	u16 *btn_high;
+/* GB1003A Start AUD_18_0004 */
+#ifdef CONFIG_KYOCERA_MSND
+	u16 *btn_low;
+	u16 btn_high_prop[8];
+	int ret = 0;
+#endif
+/* GB1003A End AUD_18_0004 */
 
 	wcd_mbhc_cal = kzalloc(WCD_MBHC_CAL_SIZE(WCD_MBHC_DEF_BUTTONS,
 				WCD9XXX_MBHC_DEF_RLOADS), GFP_KERNEL);
@@ -4764,6 +4800,31 @@ static void *def_wcd_mbhc_cal(void)
 	btn_high[5] = 500;
 	btn_high[6] = 500;
 	btn_high[7] = 500;
+
+/* GB1003A Start AUD_18_0004 */
+#ifdef CONFIG_KYOCERA_MSND
+	btn_low = btn_cfg->_v_btn_low;
+	btn_low[0] = 75;
+	btn_low[1] = 150;
+	btn_low[2] = 237;
+	btn_low[3] = 500;
+	btn_low[4] = 500;
+	btn_low[5] = 500;
+	btn_low[6] = 500;
+	btn_low[7] = 500;
+
+	ret |= of_property_read_u16_array(kc_of_node, "kc,btn-high-th", btn_high_prop, 8);
+	if (ret == 0) {
+		int i;
+		pr_debug("%s: Btn threshold use kc dts value.\n", __func__);
+		for (i = 0; i < 8; i++) {
+			btn_low[i] = btn_high_prop[i];
+			btn_high[i] = btn_high_prop[i];
+			pr_debug("%s: btn_high[%d]=%d\n", __func__, i, btn_high[i]);
+		}
+	}
+#endif
+/* GB1003A End AUD_18_0004 */
 
 	return wcd_mbhc_cal;
 }
@@ -5910,6 +5971,25 @@ static struct snd_soc_dai_link msm_afe_rxtx_lb_be_dai_link[] = {
 	},
 };
 
+/* EB1065A Start AUD_18_0053 */
+#ifdef CONFIG_KYOCERA_MSND
+static struct snd_soc_dai_link msm_kc_dai_links[] = {
+	{/* hw:x,xx */
+		.name = "Primary MI2S RX_Hostless",
+		.stream_name = "Primary MI2S_RX Hostless Playback",
+		.dynamic = 1,
+		.dpcm_playback = 1,
+		.trigger = {SND_SOC_DPCM_TRIGGER_POST,
+				SND_SOC_DPCM_TRIGGER_POST},
+		.no_host_mode = SND_SOC_DAI_LINK_NO_HOST,
+		.ignore_suspend = 1,
+		.ignore_pmdown_time = 1,
+		SND_SOC_DAILINK_REG(pri_mi2s_rx_hostless),
+	},
+};
+#endif
+/* EB1065A End AUD_18_0053 */
+
 static struct snd_soc_dai_link msm_holi_dai_links[
 			ARRAY_SIZE(msm_common_dai_links) +
 			ARRAY_SIZE(msm_common_misc_fe_dai_links) +
@@ -5921,6 +6001,11 @@ static struct snd_soc_dai_link msm_holi_dai_links[
 			ARRAY_SIZE(msm_rx_tx_cdc_dma_be_dai_links) +
 			ARRAY_SIZE(msm_va_cdc_dma_be_dai_links) +
 			ARRAY_SIZE(msm_afe_rxtx_lb_be_dai_link) +
+/* EB1065A Start AUD_18_0053 */
+#ifdef CONFIG_KYOCERA_MSND
+			ARRAY_SIZE(msm_kc_dai_links) +
+#endif
+/* EB1065A End AUD_18_0053 */
 			ARRAY_SIZE(msm_wcn_btfm_be_dai_links)];
 
 static int msm_populate_dai_link_component_of_node(
@@ -6270,6 +6355,16 @@ static struct snd_soc_card *populate_snd_card_dailinks(struct device *dev)
 					ARRAY_SIZE(msm_wcn_btfm_be_dai_links);
 			}
 		}
+
+/* EB1065A Start AUD_18_0053 */
+#ifdef CONFIG_KYOCERA_MSND
+		memcpy(msm_holi_dai_links + total_links,
+		       msm_kc_dai_links,
+		       sizeof(msm_kc_dai_links));
+		total_links += ARRAY_SIZE(msm_kc_dai_links);
+#endif
+/* EB1065A End AUD_18_0053 */
+
 		dailink = msm_holi_dai_links;
 	} else if (!strcmp(match->data, "stub_codec")) {
 		card = &snd_soc_card_stub_msm;
@@ -6678,6 +6773,30 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	if (!pdata)
 		return -ENOMEM;
 
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	ret = of_property_read_u32(pdev->dev.of_node,
+					"kc,hs-detect-plug-time-ms", &wcd_mbhc_cfg.hs_detect_plug_time);
+	if (ret) {
+		dev_dbg(&pdev->dev,
+			"%s: hs-detect-plug-time-ms property missing in DT %s, ret = %d\n",
+			__func__, pdev->dev.of_node->full_name, ret);
+	}
+
+	if (of_property_read_bool(pdev->dev.of_node, "kc,hs-detect-enable-under-water")) {
+		wcd_mbhc_cfg.enable_hs_detect_under_water = true;
+	}
+
+	if (of_property_read_bool(pdev->dev.of_node, "kc,usb-hs-type")) {
+		wcd_mbhc_cfg.usb_hs_type = true;
+	}
+
+	if (of_property_read_bool(pdev->dev.of_node, "kc,hs-mic-bias-always-on")) {
+		wcd_mbhc_cfg.hs_mic_bias_always_on = true;
+	}
+#endif
+/* GB1003A End AUD_18_0008 */
+
 	of_property_read_u32(pdev->dev.of_node,
 				"qcom,wcd-disabled",
 				&pdata->wcd_disabled);
@@ -6692,6 +6811,12 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	card->dev = &pdev->dev;
 	platform_set_drvdata(pdev, card);
 	snd_soc_card_set_drvdata(card, pdata);
+
+/* GB1003A Start AUD_18_0004 */
+#ifdef CONFIG_KYOCERA_MSND
+	kc_of_node = card->dev->of_node;
+#endif
+/* GB1003A End AUD_18_0004 */
 
 	ret = msm_asoc_parse_soundcard_name(pdev, card);
 	if (ret) {
@@ -6839,8 +6964,12 @@ static int msm_asoc_machine_probe(struct platform_device *pdev)
 	/* Add QoS request for audio tasks */
 	msm_audio_add_qos_request();
 
+	dev_info(&pdev->dev, "%s: probe OK\n", __func__);
+
 	return 0;
 err:
+	dev_info(&pdev->dev, "%s: probe ERR\n", __func__);
+
 	devm_kfree(&pdev->dev, pdata);
 	return ret;
 }

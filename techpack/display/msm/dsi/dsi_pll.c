@@ -2,6 +2,10 @@
 /*
  * Copyright (c) 2020, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #define pr_fmt(fmt)	"%s: " fmt, __func__
 
@@ -164,6 +168,10 @@ int dsi_pll_init(struct platform_device *pdev, struct dsi_pll_resource **pll)
 
 	pll_res->ssc_en = of_property_read_bool(pdev->dev.of_node,
 						"qcom,dsi-pll-ssc-en");
+						
+	//KCDISP_CUST
+	pll_res->ssc_en = of_property_read_bool(pdev->dev.of_node,
+						"kc,dsi-pll-ssc-en");
 
 	if (pll_res->ssc_en) {
 		DSI_PLL_INFO(pll_res, "PLL SSC enabled\n");

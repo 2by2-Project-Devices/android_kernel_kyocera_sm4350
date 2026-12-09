@@ -284,6 +284,10 @@ done:
 /* To determine if cross connection occurred */
 static int wcd_check_cross_conn(struct wcd_mbhc *mbhc)
 {
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	return false;
+#else
 	enum wcd_mbhc_plug_type plug_type = MBHC_PLUG_TYPE_NONE;
 	int hphl_adc_res = 0, hphr_adc_res = 0;
 	u8 fsm_en = 0;
@@ -372,6 +376,8 @@ done:
 	pr_debug("%s: leave, plug type: %d\n", __func__,  plug_type);
 
 	return (plug_type == MBHC_PLUG_TYPE_GND_MIC_SWAP) ? true : false;
+#endif
+/* GB1003A End AUD_18_0008 */
 }
 
 static int wcd_mbhc_adc_get_spl_hs_thres(struct wcd_mbhc *mbhc)
@@ -700,6 +706,14 @@ static void wcd_correct_swch_plug(struct work_struct *work)
 	output_mv = wcd_measure_adc_continuous(mbhc);
 	plug_type = wcd_mbhc_get_plug_from_adc(mbhc, output_mv);
 
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	if ((mbhc->mbhc_cfg->usb_hs_type) && (plug_type == MBHC_PLUG_TYPE_HIGH_HPH)) {
+		plug_type = MBHC_PLUG_TYPE_HEADPHONE;
+	}
+#endif
+/* GB1003A End AUD_18_0008 */
+
 	/*
 	 * Report plug type if it is either headset or headphone
 	 * else start the 3 sec loop
@@ -710,6 +724,23 @@ static void wcd_correct_swch_plug(struct work_struct *work)
 		WCD_MBHC_RSC_LOCK(mbhc);
 		wcd_mbhc_find_plug_and_report(mbhc, plug_type);
 		WCD_MBHC_RSC_UNLOCK(mbhc);
+/* GB1003A Start AUD_18_0008 */
+/* EB1065C Start AUD_18_0048 */
+/* OHAGI Start AUD_18_0053 */
+#ifdef CONFIG_KYOCERA_MSND
+		if (mbhc->mbhc_cfg->usb_hs_type)
+		{
+			if (mbhc->mbhc_cb->bcs_enable)
+			{
+				pr_info("%s: bcs_enable kc_loopback_test:%d\n", __func__,mbhc->kc_loopback_test);
+				mbhc->mbhc_cb->bcs_enable(mbhc, !mbhc->kc_loopback_test);
+			}
+			goto enable_supply;
+		}
+#endif
+/* OHAGI End AUD_18_0053 */
+/* EB1065C End AUD_18_0048 */
+/* GB1003A End AUD_18_0008 */
 	}
 
 	/*
@@ -732,7 +763,14 @@ correct_plug_type:
 		if (mbhc->mbhc_cb->bcs_enable)
 			mbhc->mbhc_cb->bcs_enable(mbhc, false);
 
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	pr_debug("%s: polling time is [%d]ms\n", __func__,mbhc->mbhc_cfg->hs_detect_plug_time);
+	timeout = jiffies + msecs_to_jiffies(mbhc->mbhc_cfg->hs_detect_plug_time);
+#else
 	timeout = jiffies + msecs_to_jiffies(HS_DETECT_PLUG_TIME_MS);
+#endif
+/* GB1003A End AUD_18_0008 */
 	while (!time_after(jiffies, timeout)) {
 		if (mbhc->hs_detect_work_stop) {
 			pr_debug("%s: stop requested: %d\n", __func__,
@@ -876,6 +914,21 @@ correct_plug_type:
 			wrk_complete = false;
 		}
 	}
+#ifdef CONFIG_KYOCERA_MSND
+	if ((plug_type == MBHC_PLUG_TYPE_HEADSET ||
+	    plug_type == MBHC_PLUG_TYPE_HEADPHONE)) {
+		if (mbhc->mbhc_cb->bcs_enable) {
+			pr_info("%s: bcs_enable kc_loopback_test:%d\n", __func__,mbhc->kc_loopback_test);
+			mbhc->mbhc_cb->bcs_enable(mbhc, !mbhc->kc_loopback_test);
+		}
+	}
+#else
+	if ((plug_type == MBHC_PLUG_TYPE_HEADSET ||
+	    plug_type == MBHC_PLUG_TYPE_HEADPHONE))
+		if (mbhc->mbhc_cb->bcs_enable)
+			mbhc->mbhc_cb->bcs_enable(mbhc, true);
+#endif
+
 	if (!wrk_complete) {
 		/*
 		 * If plug_tye is headset, we might have already reported either
@@ -966,6 +1019,11 @@ exit:
 		mbhc->micbias_enable = false;
 	}
 
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	if (mbhc->mbhc_cfg->enable_hs_detect_under_water) {
+#endif
+/* GB1003A End AUD_18_0008 */
 	if (mbhc->mbhc_cfg->detect_extn_cable &&
 	    ((plug_type == MBHC_PLUG_TYPE_HEADPHONE) ||
 	     (plug_type == MBHC_PLUG_TYPE_HEADSET)) &&
@@ -974,6 +1032,11 @@ exit:
 		wcd_mbhc_hs_elec_irq(mbhc, WCD_MBHC_ELEC_HS_REM, true);
 		WCD_MBHC_RSC_UNLOCK(mbhc);
 	}
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	}
+#endif
+/* GB1003A End AUD_18_0008 */
 
 	/*
 	 * Enable ADC COMPLETE interrupt for HEADPHONE.
@@ -991,6 +1054,12 @@ exit:
 		mbhc->mbhc_cb->hph_pull_down_ctrl(component, true);
 
 	mbhc->mbhc_cb->lock_sleep(mbhc, false);
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	if (mbhc->mbhc_cfg->hs_detect_plug_time == 2000)
+		mbhc->hs_detect_work_stop = true;
+#endif
+/* GB1003A End AUD_18_0008 */
 	pr_debug("%s: leave\n", __func__);
 }
 
@@ -1005,8 +1074,18 @@ static irqreturn_t wcd_mbhc_adc_hs_rem_irq(int irq, void *data)
 	pr_debug("%s: enter\n", __func__);
 	WCD_MBHC_RSC_LOCK(mbhc);
 
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	if (mbhc->mbhc_cfg->enable_hs_detect_under_water) {
+		timeout = jiffies + msecs_to_jiffies(300);
+	} else {
+		timeout = jiffies + msecs_to_jiffies(WCD_FAKE_REMOVAL_MIN_PERIOD_MS);
+	}
+#else
 	timeout = jiffies +
 		  msecs_to_jiffies(WCD_FAKE_REMOVAL_MIN_PERIOD_MS);
+#endif
+/* GB1003A End AUD_18_0008 */
 	adc_threshold = wcd_mbhc_adc_get_hs_thres(mbhc);
 
 	do {
@@ -1028,10 +1107,20 @@ static irqreturn_t wcd_mbhc_adc_hs_rem_irq(int irq, void *data)
 		}
 	} while (!time_after(jiffies, timeout));
 
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	if (mbhc->mbhc_cfg->enable_hs_detect_under_water) {
+#endif
+/* GB1003A End AUD_18_0008 */
 	if (wcd_swch_level_remove(mbhc)) {
 		pr_debug("%s: Switch level is low ", __func__);
 		goto exit;
 	}
+/* GB1003A Start AUD_18_0008 */
+#ifdef CONFIG_KYOCERA_MSND
+	}
+#endif
+/* GB1003A End AUD_18_0008 */
 
 	if (mbhc->mbhc_cfg->moisture_en) {
 		if (mbhc->mbhc_cb->hph_pa_on_status)

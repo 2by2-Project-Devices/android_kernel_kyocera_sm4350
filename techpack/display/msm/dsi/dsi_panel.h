@@ -2,6 +2,10 @@
 /*
  * Copyright (c) 2016-2020, 2021 The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #ifndef _DSI_PANEL_H_
 #define _DSI_PANEL_H_
@@ -28,6 +32,9 @@
 
 #define DSI_CMD_PPS_HDR_SIZE 7
 #define DSI_MODE_MAX 32
+
+
+#define KCDISP_CUST
 
 /*
  * Defining custom dsi msg flag,
@@ -153,6 +160,9 @@ struct dsi_panel_reset_config {
 	int disp_en_gpio;
 	int lcd_mode_sel_gpio;
 	u32 mode_sel_state;
+#ifdef KCDISP_CUST
+	bool kdisp_reset_after_lp11_init;
+#endif //KCDISP_CUST
 };
 
 enum esd_check_status_mode {
@@ -402,4 +412,10 @@ int dsi_panel_create_cmd_packets(const char *data, u32 length, u32 count,
 void dsi_panel_destroy_cmd_packets(struct dsi_panel_cmd_set *set);
 
 void dsi_panel_dealloc_cmd_packets(struct dsi_panel_cmd_set *set);
+
+
+#ifdef KCDISP_CUST
+int kdisp_dsi_panel_tx_cmd_set(struct dsi_panel *panel,
+				enum dsi_cmd_set_type type);
+#endif
 #endif /* _DSI_PANEL_H_ */

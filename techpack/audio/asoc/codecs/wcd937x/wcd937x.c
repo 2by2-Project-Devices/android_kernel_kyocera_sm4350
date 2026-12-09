@@ -1,3 +1,8 @@
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ */
+
 // SPDX-License-Identifier: GPL-2.0-only
 /*
  * Copyright (c) 2018-2021, The Linux Foundation. All rights reserved.
@@ -2039,6 +2044,97 @@ static int wcd937x_set_compander(struct snd_kcontrol *kcontrol,
 	return 0;
 }
 
+/* OHAGIA Start AUD_18_0063&AUD_18_0081 */
+#ifdef CONFIG_KYOCERA_MSND
+int tfa98xx_get_audio_control_vol(struct snd_kcontrol *);
+void tfa98xx_set_audio_control_vol(struct snd_kcontrol *, uint16_t);
+#define TFA_AUDIO_CONTROL_VOL_LIMIT 0xFF
+
+static int wcd937x_wcd_tfa_audio_control_rough_vol_get(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	int value_vol=0;
+	struct snd_soc_component *component =
+				snd_soc_kcontrol_component(kcontrol);
+
+	value_vol = (TFA_AUDIO_CONTROL_VOL_LIMIT - tfa98xx_get_audio_control_vol(kcontrol))/2;
+
+	if ((0 > value_vol) || (value_vol > TFA_AUDIO_CONTROL_VOL_LIMIT/2)) {
+		dev_err(component->dev, "%s: ERROR: Unsupported value = %d\n",
+				__func__, value_vol);
+		return -EINVAL;
+	}
+
+	ucontrol->value.integer.value[0] = value_vol;
+	return 0;
+}
+
+static int wcd937x_wcd_tfa_audio_control_rough_vol_put(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component =
+				snd_soc_kcontrol_component(kcontrol);
+	u16 write_val;
+
+	dev_dbg(component->dev, "%s: ucontrol->value.integer.value[0] = %ld\n",
+		__func__, ucontrol->value.integer.value[0]);
+
+	if ((0 > ucontrol->value.integer.value[0]) || (TFA_AUDIO_CONTROL_VOL_LIMIT/2 < ucontrol->value.integer.value[0])){
+		dev_err(component->dev, "%s: ERROR: invalid input val\n", __func__);
+		return -EINVAL;
+	}
+
+	if (0 == ucontrol->value.integer.value[0])
+		write_val = TFA_AUDIO_CONTROL_VOL_LIMIT;
+	else
+		write_val = (TFA_AUDIO_CONTROL_VOL_LIMIT/2 - ucontrol->value.integer.value[0])*2;
+
+	tfa98xx_set_audio_control_vol(kcontrol, write_val);
+	return 0;
+}
+
+static int wcd937x_wcd_tfa_audio_control_real_vol_get(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	int value_vol=0;
+	struct snd_soc_component *component =
+				snd_soc_kcontrol_component(kcontrol);
+
+	value_vol = (TFA_AUDIO_CONTROL_VOL_LIMIT - tfa98xx_get_audio_control_vol(kcontrol));
+
+	if ((0 > value_vol) || (value_vol > TFA_AUDIO_CONTROL_VOL_LIMIT)) {
+		dev_err(component->dev, "%s: ERROR: Unsupported value = %d\n",
+				__func__, value_vol);
+		return -EINVAL;
+	}
+
+	ucontrol->value.integer.value[0] = value_vol;
+	return 0;
+}
+
+static int wcd937x_wcd_tfa_audio_control_real_vol_put(struct snd_kcontrol *kcontrol,
+				struct snd_ctl_elem_value *ucontrol)
+{
+	struct snd_soc_component *component =
+				snd_soc_kcontrol_component(kcontrol);
+	u16 write_val;
+
+	dev_dbg(component->dev, "%s: ucontrol->value.integer.value[0] = %ld\n",
+		__func__, ucontrol->value.integer.value[0]);
+
+	if ((0 > ucontrol->value.integer.value[0]) || (TFA_AUDIO_CONTROL_VOL_LIMIT < ucontrol->value.integer.value[0])){
+		dev_err(component->dev, "%s: ERROR: invalid input val\n", __func__);
+		return -EINVAL;
+	}
+
+	write_val = TFA_AUDIO_CONTROL_VOL_LIMIT - ucontrol->value.integer.value[0];
+
+	tfa98xx_set_audio_control_vol(kcontrol, write_val);
+	return 0;
+}
+#endif
+/* OHAGIA End AUD_18_0063&AUD_18_0081 */
+
 static int wcd937x_codec_enable_vdd_buck(struct snd_soc_dapm_widget *w,
 					 struct snd_kcontrol *kcontrol,
 					 int event)
@@ -2236,6 +2332,15 @@ static const struct snd_kcontrol_new wcd937x_snd_controls[] = {
 		wcd937x_get_compander, wcd937x_set_compander),
 	SOC_SINGLE_EXT("HPHR_COMP Switch", SND_SOC_NOPM, 1, 1, 0,
 		wcd937x_get_compander, wcd937x_set_compander),
+
+/* OHAGIA Start AUD_18_0063&AUD_18_0081 */
+#ifdef CONFIG_KYOCERA_MSND
+	SOC_SINGLE_EXT("TFA98XX Digital Volume", 0, 0, 127, 0,
+			wcd937x_wcd_tfa_audio_control_rough_vol_get, wcd937x_wcd_tfa_audio_control_rough_vol_put),
+	SOC_SINGLE_EXT("TFA AUDIO_CONTROL REAL_VOL", 0, 0, 256, 0,
+			wcd937x_wcd_tfa_audio_control_real_vol_get, wcd937x_wcd_tfa_audio_control_real_vol_put),
+#endif
+/* OHAGIA End AUD_18_0063&AUD_18_0081 */
 
 	SOC_SINGLE_TLV("HPHL Volume", WCD937X_HPH_L_EN, 0, 20, 1, line_gain),
 	SOC_SINGLE_TLV("HPHR Volume", WCD937X_HPH_R_EN, 0, 20, 1, line_gain),

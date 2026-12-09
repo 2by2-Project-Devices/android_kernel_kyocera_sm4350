@@ -3,6 +3,11 @@
  * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  * Copyright (c) 2021 Qualcomm Innovation Center, Inc. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/of_device.h>
 #include <linux/err.h>
@@ -19,6 +24,10 @@
 #include "dsi_catalog.h"
 
 #include "sde_dbg.h"
+
+//#ifdef KDISP_DEBUG
+#include "../kyocera/kdisp_debug.h"
+//#endif /* KDISP_DEBUG */
 
 #define DSI_PHY_DEFAULT_LABEL "MDSS PHY CTRL"
 
@@ -860,6 +869,10 @@ int dsi_phy_set_ulps(struct msm_dsi_phy *phy, struct dsi_host_config *config,
 		DSI_PHY_ERR(phy, "Invalid params\n");
 		return DSI_PHY_ULPS_ERROR;
 	}
+
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP] %s: ULPS enable=%d clamp_enabled=%d\n", __func__, enable, clamp_enabled);
+#endif /* KDISP_DEBUG */
 
 	if (!phy->hw.ops.ulps_ops.ulps_request ||
 			!phy->hw.ops.ulps_ops.ulps_exit ||

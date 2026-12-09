@@ -227,6 +227,22 @@ ifdef CONFIG_SND_SWR_HAPTICS
 	SWR_HAP_OBJS += swr-haptics.o
 endif
 
+# AUD_18_0051
+ifdef CONFIG_SND_SOC_TAS2563
+	TAS2563_OBJ += tas256xsw/tas2563-android-driver/tas2563-regmap.o
+	TAS2563_OBJ += tas256xsw/tas2563-android-driver/tas2563-codec.o
+	TAS2563_OBJ += tas256xsw/tas2563-android-driver/tas2563-misc.o
+	TAS2563_OBJ += tas256xsw/tas2563-android-driver/tiload.o
+endif
+
+# AUD_18_0081
+ifdef CONFIG_SND_SOC_TFA98XX
+	TFA98XX_OBJ += tfa98xx/tfa98xx.o
+	TFA98XX_OBJ += tfa98xx/tfa_container.o
+	TFA98XX_OBJ += tfa98xx/tfa_dsp.o
+	TFA98XX_OBJ += tfa98xx/tfa_init.o
+endif
+
 LINUX_INC +=	-Iinclude/linux
 
 INCS +=		$(COMMON_INC) \
@@ -314,3 +330,12 @@ endif
 
 obj-$(CONFIG_SND_SWR_HAPTICS) += swr_haptics_dlkm.o
 swr_haptics_dlkm-y := $(SWR_HAP_OBJS)
+
+# AUD_18_0051
+obj-$(CONFIG_SND_SOC_TAS2563) += tas2563_dlkm.o
+tas2563_dlkm-y := $(TAS2563_OBJ)
+
+# AUD_18_0081
+obj-$(CONFIG_SND_SOC_TFA98XX) += tfa98xx_dlkm.o
+tfa98xx_dlkm-y := $(TFA98XX_OBJ)
+

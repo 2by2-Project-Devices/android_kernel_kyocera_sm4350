@@ -3,6 +3,11 @@
  * Copyright (c) 2022-2024 Qualcomm Innovation Center, Inc. All rights reserved.
  * Copyright (c) 2016-2021, The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/list.h>
 #include <linux/of.h>
@@ -21,6 +26,15 @@
 #include "dsi_pwr.h"
 #include "sde_dbg.h"
 #include "dsi_parser.h"
+
+#include "../kyocera/kdisp_drv.h"
+
+#define KCDISP_CUST
+
+#ifdef KCDISP_CUST
+#include <linux/kctouch.h>
+#include "../kyocera/kdisp_debug.h"
+#endif /* KCDISP_CUST */
 
 #define to_dsi_display(x) container_of(x, struct dsi_display, host)
 #define INT_BASE_10 10
@@ -598,6 +612,12 @@ static bool dsi_display_validate_reg_read(struct dsi_panel *panel)
 
 	for (j = 0; j < config->groups; ++j) {
 		for (i = 0; i < len; ++i) {
+
+#ifdef KDISP_DEBUG
+			KCDISP_LOG_SEQ("[KCDISP]%s: read_buf[%d]=%x status_value[%d]=%x\n",
+				__func__, i, config->return_buf[i], (group + i), config->status_value[group + i]);
+#endif /* KDISP_DEBUG */
+
 			if (config->return_buf[i] !=
 				config->status_value[group + i]) {
 				DRM_ERROR("mismatch: 0x%x\n",
@@ -728,6 +748,13 @@ static int dsi_display_validate_status(struct dsi_display_ctrl *ctrl,
 	}
 
 exit:
+	
+#ifdef KCDISP_CUST
+	if(kdisp_get_reflesh_flag() == KDISP_REFRESH_DISABLE){
+		pr_err("[disp]%s skip\n",__func__);
+		rc = 1;
+	}
+#endif
 	return rc;
 }
 
@@ -761,6 +788,15 @@ static int dsi_display_status_reg_read(struct dsi_display *display)
 		goto exit;
 	}
 
+#ifdef KCDISP_CUST
+	if (kdisp_get_recovery_req()) {
+		DSI_ERR("[%s] check status failed on TouchDriver\n", display->name);
+		rc = -EINVAL;
+		kdisp_set_recovery_req(0);
+		goto exit;
+	}
+#endif /* KCDISP_CUST */
+
 	if (!display->panel->sync_broadcast_en)
 		goto exit;
 
@@ -782,6 +818,11 @@ done:
 	return rc;
 }
 
+#ifdef KCDISP_CUST
+int kc_dsi_display_status_reg_read(struct dsi_display *display){
+	return dsi_display_status_reg_read(display);
+}
+#endif //KCDISP_CUST
 static int dsi_display_status_bta_request(struct dsi_display *display)
 {
 	int rc = 0;
@@ -839,6 +880,12 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 		DSI_DEBUG("Panel not initialized\n");
 		goto release_panel_lock;
 	}
+#ifdef KCDISP_CUST
+	if(kdisp_get_reflesh_flag() == KDISP_REFRESH_DISABLE){
+		pr_err("[disp]%s skip\n",__func__);
+		goto release_panel_lock;
+	}
+#endif
 
 	/* Prevent another ESD check,when ESD recovery is underway */
 	if (atomic_read(&panel->esd_recovery_pending))
@@ -904,6 +951,10 @@ int dsi_display_check_status(struct drm_connector *connector, void *display,
 	/* Handle Panel failures during display disable sequence */
 	if (rc <=0)
 		atomic_set(&panel->esd_recovery_pending, 1);
+#ifdef KCDISP_CUST
+	if (rc <=0)
+		kdisp_set_refresh_recovery_state(1);
+#endif
 
 release_panel_lock:
 	dsi_panel_release_panel_lock(panel);
@@ -1123,6 +1174,10 @@ static void _dsi_display_continuous_clk_ctrl(struct dsi_display *display,
 	display_for_each_ctrl(i, display) {
 		ctrl = &display->ctrl[i];
 
+#ifdef KDISP_DEBUG
+	KCDISP_LOG_SEQ("[KCDISP] %s: enable=%d\n", __func__, enable);
+#endif /* KDISP_DEBUG */
+
 		/*
 		 * For phy ver 4.0 chipsets, configure DSI controller and
 		 * DSI PHY to force clk lane to HS mode always whereas
@@ -1136,6 +1191,12 @@ static void _dsi_display_continuous_clk_ctrl(struct dsi_display *display,
 			dsi_ctrl_set_continuous_clk(ctrl->ctrl, enable);
 		}
 	}
+
+#ifdef KCDISP_CUST
+	if (enable) {
+		kdisp_wait(KDISP_WAIT_CONTCLK_POST_WAIT);
+	}
+#endif /* KCDISP_CUST */
 }
 
 int dsi_display_cmd_receive(void *display, const char *cmd_buf,
@@ -5982,6 +6043,10 @@ static int dsi_display_init(struct dsi_display *display)
 	}
 
 	DSI_DEBUG("component add success: %s\n", display->name);
+
+#ifdef KCDISP_CUST
+	kc_lcm_platform_probe2(display);
+#endif //KCDISP_CUST
 	return rc;
 
 comp_add_fail:

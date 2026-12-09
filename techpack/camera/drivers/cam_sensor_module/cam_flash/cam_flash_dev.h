@@ -48,6 +48,19 @@
 #define CAM_FLASH_PACKET_OPCODE_NON_REALTIME_SET_OPS 2
 #define CAM_FLASH_PACKET_OPCODE_STREAM_OFF           3
 
+#define CAM_FLASH_PACKET_OPMODE_TORCH                0
+#define CAM_FLASH_PACKET_OPMODE_PRE_FLASH            1
+#define CAM_FLASH_PACKET_OPMODE_MAIN                 2
+#define CAM_FLASH_PACKET_OPMODE_CALIBRITION          3
+#define CAM_FLASH_PACKET_OPMODE_MAX                  4
+
+#define CAM_FLASH_PACKET_ACTION_OFF                  0
+#define CAM_FLASH_PACKET_ACTION_LOW                  1
+#define CAM_FLASH_PACKET_ACTION_HI                   2
+#define CAM_FLASH_PACKET_ACTION_PRECISION            3
+#define CAM_FLASH_PACKET_ACTION_CHG_REC_CUR_S        4
+#define CAM_FLASH_PACKET_ACTION_CHG_REC_CUR_E        5
+
 struct cam_flash_ctrl;
 
 enum cam_flash_switch_trigger_ops {
@@ -161,6 +174,7 @@ struct cam_flash_func_tbl {
 	int (*power_ops)(struct cam_flash_ctrl *fctrl, bool regulator_enable);
 	int (*flush_req)(struct cam_flash_ctrl *fctrl,
 		enum cam_flash_flush_type type, uint64_t req_id);
+	int (*gpios_ops)(struct cam_flash_ctrl *fctrl, uint32_t op_mode);
 };
 
 /**
@@ -233,6 +247,8 @@ int cam_flash_pmic_power_ops(struct cam_flash_ctrl *fctrl,
 	bool regulator_enable);
 int cam_flash_i2c_power_ops(struct cam_flash_ctrl *fctrl,
 	bool regulator_enable);
+int cam_flash_i2c_gpios_ops(struct cam_flash_ctrl *fctrl,
+	uint32_t op_mode);
 int cam_flash_i2c_flush_request(struct cam_flash_ctrl *fctrl,
 	enum cam_flash_flush_type type, uint64_t req_id);
 int cam_flash_pmic_flush_request(struct cam_flash_ctrl *fctrl,

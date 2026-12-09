@@ -3,6 +3,10 @@
  * Copyright (c) 2016-2020, The Linux Foundation. All rights reserved.
  * Copyright (c) 2021 Qualcomm Innovation Center, Inc. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/math64.h>
 #include <linux/delay.h>
@@ -10,6 +14,10 @@
 #include "dsi_hw.h"
 #include "dsi_phy_hw.h"
 #include "dsi_catalog.h"
+
+//#ifdef KDISP_DEBUG
+#include "../kyocera/kdisp_debug.h"
+//#endif /* KDISP_DEBUG */
 
 #define DSIPHY_CMN_REVISION_ID0						0x000
 #define DSIPHY_CMN_REVISION_ID1						0x004
@@ -314,6 +322,56 @@ static void dsi_phy_hw_cphy_enable(struct dsi_phy_hw *phy,
 	DSI_PHY_DBG(phy, "C-Phy enabled\n");
 }
 
+#ifdef KDISP_DEBUG
+static void kdisp_debug_log_output_dsiphy_reg(struct dsi_phy_hw *phy)
+{
+	u32 data;
+
+	/* DSI PHY timings */
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_0);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_0=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_1);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_1=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_2);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_2=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_3);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_3=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_4);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_4=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_5);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_5=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_6);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_6=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_7);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_7=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_8);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_8=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_9);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_9=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_10);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_10=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_11);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_11=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_12);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_12=%x\n", __func__, data);
+
+	data = DSI_R32(phy, DSIPHY_CMN_TIMING_CTRL_13);
+	pr_err("[KCDISP] %s: DSIPHY_CMN_TIMING_CTRL_13=%x\n", __func__, data);
+}
+#endif /* KDISP_DEBUG */
+
 /**
  * dphy_enable() - Enable DPHY hardware
  * @phy:      Pointer to DSI PHY hardware object.
@@ -416,6 +474,12 @@ static void dsi_phy_hw_dphy_enable(struct dsi_phy_hw *phy,
 
 	/* DSI lane settings */
 	dsi_phy_hw_v4_0_lane_settings(phy, cfg);
+
+#ifdef KDISP_DEBUG
+	if (kdisp_get_debug(KDISP_DEBUG_SEQ)) {
+		kdisp_debug_log_output_dsiphy_reg(phy);
+	}
+#endif /* KDISP_DEBUG */
 
 	DSI_PHY_DBG(phy, "D-Phy enabled\n");
 }

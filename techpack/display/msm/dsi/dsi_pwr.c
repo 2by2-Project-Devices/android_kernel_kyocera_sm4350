@@ -2,6 +2,11 @@
 /*
  * Copyright (c) 2016-2020,2021 The Linux Foundation. All rights reserved.
  */
+/*
+ * This software is contributed or developed by KYOCERA Corporation.
+ * (C) 2021 KYOCERA Corporation
+ * (C) 2022 KYOCERA Corporation
+ */
 
 #include <linux/of.h>
 #include <linux/delay.h>
@@ -10,6 +15,10 @@
 #include "dsi_pwr.h"
 #include "dsi_parser.h"
 #include "dsi_defs.h"
+
+//#ifdef KDISP_DEBUG
+#include "../kyocera/kdisp_debug.h"
+//#endif /* KDISP_DEBUG */
 
 /*
  * dsi_pwr_parse_supply_node() - parse power supply node from root device node
@@ -166,6 +175,11 @@ static int dsi_pwr_enable_vregs(struct dsi_regulator_info *regs, bool enable)
 			pre_on_ms = vreg->pre_on_sleep;
 			post_on_ms = vreg->post_on_sleep;
 
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s regulator on#1 name=%s pre_on_ms=%d post_on_sleep=%d\n",
+				__func__, vreg->vreg_name, pre_on_ms, post_on_ms);
+#endif /* KDISP_DEBUG */
+
 			if (vreg->pre_on_sleep)
 				usleep_range((pre_on_ms * 1000),
 						(pre_on_ms * 1000) + 10);
@@ -189,6 +203,10 @@ static int dsi_pwr_enable_vregs(struct dsi_regulator_info *regs, bool enable)
 				}
 			}
 
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s regulator on! name=%s\n", __func__, vreg->vreg_name);
+#endif /* KDISP_DEBUG */
+
 			rc = regulator_enable(vreg->vreg);
 			if (rc) {
 				DSI_ERR("enable failed for %s, rc=%d\n",
@@ -199,6 +217,10 @@ static int dsi_pwr_enable_vregs(struct dsi_regulator_info *regs, bool enable)
 			if (vreg->post_on_sleep)
 				usleep_range((post_on_ms * 1000),
 						(post_on_ms * 1000) + 10);
+
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s regulator on#2 name=%s\n", __func__, vreg->vreg_name);
+#endif /* KDISP_DEBUG */
 		}
 	} else {
 		for (i = (regs->count - 1); i >= 0; i--) {
@@ -206,15 +228,28 @@ static int dsi_pwr_enable_vregs(struct dsi_regulator_info *regs, bool enable)
 			pre_off_ms = vreg->pre_off_sleep;
 			post_off_ms = vreg->post_off_sleep;
 
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s regulator off#1 name=%s pre_off_ms=%d post_off_ms=%d\n",
+		__func__, vreg->vreg_name, pre_off_ms, post_off_ms);
+#endif /* KDISP_DEBUG */
+
 			if (pre_off_ms)
 				usleep_range((pre_off_ms * 1000),
 						(pre_off_ms * 1000) + 10);
+
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s regulator off! name=%s\n", __func__, vreg->vreg_name);
+#endif /* KDISP_DEBUG */
 
 			(void)regulator_disable(regs->vregs[i].vreg);
 
 			if (post_off_ms)
 				usleep_range((post_off_ms * 1000),
 						(post_off_ms * 1000) + 10);
+
+#ifdef KDISP_DEBUG
+		KCDISP_LOG_SEQ("[KCDISP] %s regulator off#2 name=%s\n", __func__, vreg->vreg_name);
+#endif /* KDISP_DEBUG */
 
 			(void)regulator_set_load(regs->vregs[i].vreg,
 						regs->vregs[i].disable_load);
