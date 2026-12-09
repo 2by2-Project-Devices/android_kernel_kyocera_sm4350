@@ -120,4 +120,4 @@ obj-$(CONFIG_TOUCHSCREEN_SYNAPTICS_TCM)	+= synaptics_tcm/
 obj-$(CONFIG_TOUCHSCREEN_SYNAPTICS_DSX) += synaptics_dsx/
 
 # KCTP_CUST
-obj-m += kyocera/
+obj-$(CONFIG_TOUCHSCREEN_KC) += kyocera/

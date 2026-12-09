@@ -13,16 +13,16 @@ GCOV_PROFILE := y
 
 obj-$(CONFIG_TOUCHSCREEN_PARADE)      += pt.o
 obj-$(CONFIG_TOUCHSCREEN_PARADE)      += pt2.o
-pt-m := pt_core.o pt_mt_common.o
+pt-y := pt_core.o pt_mt_common.o
 pt-$(CONFIG_TOUCHSCREEN_PARADE_MT_A) += pt_mta.o
 pt-$(CONFIG_TOUCHSCREEN_PARADE_MT_B) += pt_mtb.o
 pt-$(CONFIG_TOUCHSCREEN_PARADE_BUTTON) += pt_btn.o
 pt-$(CONFIG_TOUCHSCREEN_PARADE_PROXIMITY) += pt_proximity.o
-pt-m += ktp_ctrl.o
-pt-m += ktp_drv_parade.o
+pt-y += ktp_ctrl.o
+pt-y += ktp_drv_parade.o
 #obj-$(CONFIG_TOUCHSCREEN_PARADE_DEVICETREE_SUPPORT) += pt_devtree.o
 ifdef CONFIG_TOUCHSCREEN_PARADE
-obj-m += pt_platform.o
+obj-$(CONFIG_TOUCHSCREEN_PARADE) += pt_platform.o
 endif
 #obj-$(CONFIG_TOUCHSCREEN_PARADE_I2C)  += pt_i2c.o
 obj-$(CONFIG_TOUCHSCREEN_PARADE_SPI)  += pt_spi.o

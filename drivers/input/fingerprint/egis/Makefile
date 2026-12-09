@@ -1,1 +1,1 @@
-obj-m += etxxx_fp.o
+obj-$(CONFIG_INPUT_FINGERPRINT_EGIS) += etxxx_fp.o

@@ -6,5 +6,5 @@ subdir-ccflags-y += -Werror
 ccflags-y += -I$(srctree)/techpack/display/msm/dsi
 
 #obj-$(CONFIG_TOUCHSCREEN_KC_PARADE)	+=  parade/
-obj-m += parade/
-obj-m += novatek/
+obj-$(CONFIG_TOUCHSCREEN_KC_PARADE) += parade/
+obj-$(CONFIG_TOUCHSCREEN_KC_NT36xxx) += novatek/
