@@ -71,3 +71,10 @@
 	qcom,init-voltage = <2700000>;
 	regulator-always-on;
 };
+
+/* Bring-up: keep the kernel console and oops records across reboots */
+&qcom {
+	console-size = <0x80000>;
+	pmsg-size = <0x100000>;
+	record-size = <0x40000>;
+};
